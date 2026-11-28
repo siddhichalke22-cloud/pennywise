@@ -5,19 +5,30 @@ import spacing from '../../theme/spacing';
 import typography from '../../theme/typography';
 import { moderateScale } from '../../utils/responsive';
 
+const CATEGORY_EMOJI_MAP = {
+  trip: '✈️',
+  home: '🏠',
+  couple: '💕',
+  other: '🧾',
+};
+
 /**
  * Reusable Fintech GroupCard
- * Rounded elevated card with emoji/icon badge in soft lavender,
- * member count, category label, and net balance status.
+ * Supports MongoDB Group documents (_id, joinCode, members, category)
+ * and displays category icon, member count, join code badge, and net status.
  */
 export const GroupCard = ({ group, onPress, style }) => {
   if (!group) return null;
 
   const membersCount =
     group.membersCount ||
-    (group.members ? group.members.length : 0);
+    (Array.isArray(group.members) ? group.members.length : 0);
 
-  const emoji = group.emoji || '👥';
+  const emoji =
+    group.emoji ||
+    CATEGORY_EMOJI_MAP[(group.category || '').toLowerCase()] ||
+    '👥';
+
   const isOwed = group.userNetStatus === 'owed';
   const isOwe = group.userNetStatus === 'owe';
 
@@ -70,19 +81,31 @@ export const GroupCard = ({ group, onPress, style }) => {
                 : 'Settled'}
             </Text>
           </View>
+        ) : group.joinCode ? (
+          <View style={styles.joinCodePill}>
+            <Text style={styles.joinCodeText}>Code: {group.joinCode}</Text>
+          </View>
         ) : null}
       </View>
+
+      {group.description ? (
+        <Text style={styles.description} numberOfLines={2}>
+          {group.description}
+        </Text>
+      ) : null}
 
       <View style={styles.divider} />
 
       <View style={styles.footerRow}>
         <Text style={styles.memberText}>
-          👥 {membersCount} members
+          👥 {membersCount} {membersCount === 1 ? 'member' : 'members'}
         </Text>
         {group.recentActivity ? (
           <Text style={styles.activityText} numberOfLines={1}>
             {group.recentActivity}
           </Text>
+        ) : group.joinCode ? (
+          <Text style={styles.tapToView}>Tap to manage →</Text>
         ) : (
           <Text style={styles.tapToView}>Tap to view details →</Text>
         )}
@@ -134,7 +157,27 @@ const styles = StyleSheet.create({
   category: {
     ...typography.caption,
     color: colors.textSecondary,
+    textTransform: 'capitalize',
     marginTop: moderateScale(2),
+  },
+  joinCodePill: {
+    backgroundColor: colors.secondarySubtle,
+    borderRadius: spacing.borderRadius.full,
+    paddingVertical: moderateScale(4),
+    paddingHorizontal: moderateScale(10),
+    borderWidth: 1,
+    borderColor: colors.borderPurple,
+  },
+  joinCodeText: {
+    ...typography.caption,
+    color: colors.primaryDark,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+  },
+  description: {
+    ...typography.bodySmall,
+    color: colors.textSecondary,
+    marginTop: moderateScale(10),
   },
   balancePill: {
     paddingVertical: moderateScale(5),

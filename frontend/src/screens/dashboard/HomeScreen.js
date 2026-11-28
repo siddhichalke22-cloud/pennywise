@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -16,37 +16,47 @@ import BalanceCard from '../../components/group/BalanceCard';
 import ExpenseCard from '../../components/expense/ExpenseCard';
 import EmptyState from '../../components/common/EmptyState';
 import Avatar from '../../components/common/Avatar';
-import CustomButton from '../../components/common/CustomButton';
+import { useAuth } from '../../hooks/useAuth';
+import { useGroups } from '../../hooks/useGroups';
 import {
-  currentUser,
+  currentUser as mockUser,
   dummyBalance,
-  dummyGroups,
   dummyExpenses,
 } from '../../data/dummyData';
 
+const CATEGORY_EMOJI_MAP = {
+  trip: '✈️',
+  home: '🏠',
+  couple: '💕',
+  other: '🧾',
+};
+
 /**
  * Fintech HomeScreen
- * Features:
- * - User Profile & Notification Header
- * - Branded Deep Purple BalanceCard with quick actions
- * - Quick Action Buttons (Add Expense, New Group, Settle, Analytics)
- * - Active Group Previews Carousel
- * - Interactive Filter Pills ("All", "You Lent", "You Owe")
- * - Dynamic Recent Expenses Feed using ExpenseCard
- * - EmptyState when filter returns no expenses
+ * Displays authenticated user's BalanceCard, quick actions,
+ * live groups fetched from GET /api/groups (including newly created groups),
+ * and recent expenses feed.
  */
 export const HomeScreen = ({ navigation }) => {
+  const { user } = useAuth();
+  const { groups, loading: groupsLoading, fetchGroups } = useGroups();
+
   const [activeFilter, setActiveFilter] = useState('ALL'); // 'ALL' | 'LENT' | 'OWE'
   const [refreshing, setRefreshing] = useState(false);
-  const [expenses, setExpenses] = useState(dummyExpenses);
+  const [expenses] = useState(dummyExpenses);
 
-  const onRefresh = () => {
+  const displayUser = user || mockUser;
+  const firstName = (displayUser?.name || 'Friend').split(' ')[0];
+
+  useEffect(() => {
+    fetchGroups();
+  }, [fetchGroups]);
+
+  const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    setTimeout(() => {
-      setExpenses(dummyExpenses);
-      setRefreshing(false);
-    }, 800);
-  };
+    await fetchGroups();
+    setRefreshing(false);
+  }, [fetchGroups]);
 
   // Filter expenses dynamically based on selected pill
   const filteredExpenses = expenses.filter((exp) => {
@@ -63,15 +73,13 @@ export const HomeScreen = ({ navigation }) => {
       <View style={styles.topHeader}>
         <View style={styles.userProfileRow}>
           <Avatar
-            name={currentUser.name}
-            uri={currentUser.avatar}
+            name={displayUser.name}
+            uri={displayUser.avatar}
             size={moderateScale(44)}
           />
           <View style={styles.greetingWrapper}>
             <Text style={styles.greetingSub}>WELCOME BACK</Text>
-            <Text style={styles.greetingName}>
-              {currentUser.firstName} Rivera 👋
-            </Text>
+            <Text style={styles.greetingName}>{firstName} 👋</Text>
           </View>
         </View>
 
@@ -90,7 +98,7 @@ export const HomeScreen = ({ navigation }) => {
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
-            refreshing={refreshing}
+            refreshing={refreshing || groupsLoading}
             onRefresh={onRefresh}
             colors={[colors.primary]}
             tintColor={colors.primary}
@@ -102,17 +110,17 @@ export const HomeScreen = ({ navigation }) => {
           netBalance={dummyBalance.netBalance}
           totalOwed={dummyBalance.totalOwed}
           totalOwe={dummyBalance.totalOwe}
-          currency={dummyBalance.currency}
+          currency={displayUser?.defaultCurrency || dummyBalance.currency}
           onAddExpense={() =>
             navigation.navigate('GroupsTab', {
               screen: 'AddExpense',
-              params: { groupId: 'grp_1' },
+              params: { groupId: groups[0]?._id || 'grp_1' },
             })
           }
           onSettleUp={() =>
             navigation.navigate('GroupsTab', {
               screen: 'SettleUp',
-              params: { groupId: 'grp_1' },
+              params: { groupId: groups[0]?._id || 'grp_1' },
             })
           }
         />
@@ -125,7 +133,7 @@ export const HomeScreen = ({ navigation }) => {
             onPress={() =>
               navigation.navigate('GroupsTab', {
                 screen: 'AddExpense',
-                params: { groupId: 'grp_1' },
+                params: { groupId: groups[0]?._id || 'grp_1' },
               })
             }
           >
@@ -154,7 +162,7 @@ export const HomeScreen = ({ navigation }) => {
             onPress={() =>
               navigation.navigate('GroupsTab', {
                 screen: 'SettleUp',
-                params: { groupId: 'grp_1' },
+                params: { groupId: groups[0]?._id || 'grp_1' },
               })
             }
           >
@@ -176,65 +184,80 @@ export const HomeScreen = ({ navigation }) => {
           </TouchableOpacity>
         </View>
 
-        {/* Active Groups Section */}
+        {/* Your Groups Section (Live from Backend via GroupContext) */}
         <View style={styles.sectionHeaderRow}>
-          <Text style={styles.sectionTitle}>Active Groups</Text>
+          <Text style={styles.sectionTitle}>Your Groups</Text>
           <TouchableOpacity
             onPress={() => navigation.navigate('GroupsTab')}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Text style={styles.seeAllText}>See all ({dummyGroups.length}) →</Text>
+            <Text style={styles.seeAllText}>See all ({groups.length}) →</Text>
           </TouchableOpacity>
         </View>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.groupsScrollRow}
-        >
-          {dummyGroups.map((grp) => (
-            <TouchableOpacity
-              key={grp.id}
-              activeOpacity={0.8}
-              onPress={() =>
-                navigation.navigate('GroupsTab', {
-                  screen: 'GroupDetail',
-                  params: { groupId: grp.id, groupName: grp.name },
-                })
+        {groups.length === 0 && !groupsLoading ? (
+          <View style={styles.emptyGroupsBox}>
+            <EmptyState
+              icon="👥"
+              title="No groups yet"
+              description="Create your first group to start splitting bills with friends or roommates."
+              actionTitle="+ Create Group"
+              onAction={() =>
+                navigation.navigate('GroupsTab', { screen: 'CreateGroup' })
               }
-              style={styles.groupCardMini}
-            >
-              <View style={styles.groupCardHeader}>
-                <View style={styles.groupCardEmojiWrapper}>
-                  <Text style={styles.groupCardEmoji}>{grp.emoji}</Text>
-                </View>
-                <Text
-                  style={[
-                    styles.groupStatusText,
-                    grp.userNetStatus === 'owed'
-                      ? styles.groupStatusOwed
-                      : grp.userNetStatus === 'owe'
-                      ? styles.groupStatusOwe
-                      : styles.groupStatusSettled,
-                  ]}
-                >
-                  {grp.userNetStatus === 'owed'
-                    ? `+$${grp.userNetBalance.toFixed(2)}`
-                    : grp.userNetStatus === 'owe'
-                    ? `-$${grp.userNetBalance.toFixed(2)}`
-                    : 'Settled'}
-                </Text>
-              </View>
+            />
+          </View>
+        ) : (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.groupsScrollRow}
+          >
+            {groups.map((grp) => {
+              const groupId = grp._id || grp.id;
+              const membersCount =
+                grp.membersCount ||
+                (Array.isArray(grp.members) ? grp.members.length : 1);
+              const emoji =
+                grp.emoji ||
+                CATEGORY_EMOJI_MAP[(grp.category || '').toLowerCase()] ||
+                '👥';
 
-              <Text style={styles.groupCardName} numberOfLines={1}>
-                {grp.name}
-              </Text>
-              <Text style={styles.groupCardMeta}>
-                👥 {grp.membersCount} members • {grp.category}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
+              return (
+                <TouchableOpacity
+                  key={groupId}
+                  activeOpacity={0.8}
+                  onPress={() =>
+                    navigation.navigate('GroupsTab', {
+                      screen: 'GroupDetail',
+                      params: { groupId, groupName: grp.name },
+                    })
+                  }
+                  style={styles.groupCardMini}
+                >
+                  <View style={styles.groupCardHeader}>
+                    <View style={styles.groupCardEmojiWrapper}>
+                      <Text style={styles.groupCardEmoji}>{emoji}</Text>
+                    </View>
+                    {grp.joinCode ? (
+                      <View style={styles.joinCodeBadge}>
+                        <Text style={styles.joinCodeText}>{grp.joinCode}</Text>
+                      </View>
+                    ) : null}
+                  </View>
+
+                  <Text style={styles.groupCardName} numberOfLines={1}>
+                    {grp.name}
+                  </Text>
+                  <Text style={styles.groupCardMeta} numberOfLines={1}>
+                    👥 {membersCount} {membersCount === 1 ? 'member' : 'members'} •{' '}
+                    {grp.category || 'other'}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        )}
 
         {/* Expenses Feed Header & Filter Tabs */}
         <View style={styles.feedHeaderSection}>
@@ -438,13 +461,16 @@ const styles = StyleSheet.create({
     ...typography.bodySmallBold,
     color: colors.primary,
   },
+  emptyGroupsBox: {
+    paddingHorizontal: moderateScale(16),
+  },
   groupsScrollRow: {
     paddingHorizontal: moderateScale(16),
     paddingBottom: moderateScale(12),
     gap: moderateScale(12),
   },
   groupCardMini: {
-    width: moderateScale(160),
+    width: moderateScale(170),
     backgroundColor: colors.white,
     borderRadius: spacing.borderRadius.lg,
     padding: moderateScale(14),
@@ -469,18 +495,19 @@ const styles = StyleSheet.create({
   groupCardEmoji: {
     fontSize: moderateScale(18),
   },
-  groupStatusText: {
+  joinCodeBadge: {
+    backgroundColor: colors.secondaryGhost,
+    borderRadius: spacing.borderRadius.xs,
+    paddingHorizontal: moderateScale(6),
+    paddingVertical: moderateScale(2),
+    borderWidth: 1,
+    borderColor: colors.borderPurple,
+  },
+  joinCodeText: {
     ...typography.caption,
+    color: colors.primaryDark,
     fontWeight: '700',
-  },
-  groupStatusOwed: {
-    color: colors.successDark,
-  },
-  groupStatusOwe: {
-    color: colors.dangerDark,
-  },
-  groupStatusSettled: {
-    color: colors.textMuted,
+    fontSize: moderateScale(10),
   },
   groupCardName: {
     ...typography.h4,
@@ -492,6 +519,7 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: colors.textSecondary,
     fontSize: moderateScale(11),
+    textTransform: 'capitalize',
   },
   feedHeaderSection: {
     marginTop: moderateScale(10),

@@ -1,14 +1,19 @@
-import React, { useState } from 'react';
+import React, { useEffect } from 'react';
 import { View, FlatList, StyleSheet, StatusBar } from 'react-native';
 import Header from '../../components/common/Header';
 import CustomButton from '../../components/common/CustomButton';
 import GroupCard from '../../components/group/GroupCard';
+import EmptyState from '../../components/common/EmptyState';
+import { useGroups } from '../../hooks/useGroups';
 import colors from '../../theme/colors';
 import { moderateScale } from '../../utils/responsive';
-import { dummyGroups } from '../../data/dummyData';
 
 export const GroupsScreen = ({ navigation }) => {
-  const [groups, setGroups] = useState(dummyGroups);
+  const { groups, loading, fetchGroups } = useGroups();
+
+  useEffect(() => {
+    fetchGroups();
+  }, [fetchGroups]);
 
   return (
     <View style={styles.container}>
@@ -27,7 +32,9 @@ export const GroupsScreen = ({ navigation }) => {
       />
       <FlatList
         data={groups}
-        keyExtractor={(item) => item.id}
+        keyExtractor={(item) => item._id || item.id}
+        refreshing={loading}
+        onRefresh={fetchGroups}
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
         renderItem={({ item }) => (
@@ -35,12 +42,23 @@ export const GroupsScreen = ({ navigation }) => {
             group={item}
             onPress={() =>
               navigation.navigate('GroupDetail', {
-                groupId: item.id,
+                groupId: item._id || item.id,
                 groupName: item.name,
               })
             }
           />
         )}
+        ListEmptyComponent={
+          !loading ? (
+            <EmptyState
+              icon="👥"
+              title="No groups yet"
+              description="Create a group for your trip, apartment, or dinner club to start splitting bills."
+              actionTitle="+ Create First Group"
+              onAction={() => navigation.navigate('CreateGroup')}
+            />
+          ) : null
+        }
       />
     </View>
   );
@@ -53,6 +71,7 @@ const styles = StyleSheet.create({
   },
   list: {
     padding: moderateScale(16),
+    flexGrow: 1,
   },
 });
 
