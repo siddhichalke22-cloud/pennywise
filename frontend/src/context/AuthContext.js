@@ -1,4 +1,4 @@
-import React, { createContext, useState, useEffect } from 'react';
+import React, { createContext, useState, useEffect, useCallback } from 'react';
 import { tokenStorage } from '../services/storage/tokenStorage';
 import { authApi } from '../services/api/authApi';
 import { currentUser as mockUser } from '../data/dummyData';
@@ -10,16 +10,51 @@ export const AuthProvider = ({ children }) => {
   const [token, setToken] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Restore saved session on app launch
+  /**
+   * Log out user, purge SecureStore token and session data
+   */
+  const logout = useCallback(async () => {
+    try {
+      await tokenStorage.clearAuth();
+    } catch (err) {
+      console.warn('[AuthContext] Error clearing auth storage during logout:', err);
+    } finally {
+      setUser(null);
+      setToken(null);
+    }
+  }, []);
+
+  /**
+   * Restore saved session on app launch
+   * Reads JWT token from Expo SecureStore and validates against backend
+   */
   useEffect(() => {
-    const bootstrapAsync = async () => {
+    const restoreSession = async () => {
       try {
         const storedToken = await tokenStorage.getToken();
         const storedUser = await tokenStorage.getUser();
 
-        if (storedToken && storedUser) {
+        if (storedToken) {
           setToken(storedToken);
-          setUser(storedUser);
+          if (storedUser) {
+            setUser(storedUser);
+          }
+
+          // Verify token against backend /api/auth/me
+          try {
+            const profileRes = await authApi.getMe();
+            if (profileRes && profileRes.data) {
+              setUser(profileRes.data);
+              await tokenStorage.saveUser(profileRes.data);
+            }
+          } catch (verifyError) {
+            console.warn('[AuthContext] Token verification error:', verifyError.message);
+            // If token has expired or is invalid (401), automatically clear session
+            if (verifyError.statusCode === 401) {
+              console.log('[AuthContext] Session expired, redirecting to login');
+              await logout();
+            }
+          }
         }
       } catch (err) {
         console.error('[AuthContext] Restore session error:', err);
@@ -28,11 +63,39 @@ export const AuthProvider = ({ children }) => {
       }
     };
 
-    bootstrapAsync();
-  }, []);
+    restoreSession();
+  }, [logout]);
 
   /**
-   * Register a new user by calling POST /api/auth/register via Axios
+   * Log in user via POST /api/auth/login
+   * @param {string} email
+   * @param {string} password
+   */
+  const login = async (email, password) => {
+    const res = await authApi.login({
+      email: email.trim().toLowerCase(),
+      password,
+    });
+
+    if (res && res.data) {
+      const { user: userData, token: userToken } = res.data;
+
+      // Store JWT token securely via Expo SecureStore
+      await tokenStorage.saveToken(userToken);
+      // Store user metadata
+      await tokenStorage.saveUser(userData);
+
+      // Update state to trigger navigation to Home
+      setToken(userToken);
+      setUser(userData);
+      return res;
+    }
+
+    throw new Error(res?.message || 'Login failed');
+  };
+
+  /**
+   * Register a new user via POST /api/auth/register
    * @param {string} name
    * @param {string} email
    * @param {string} password
@@ -47,11 +110,9 @@ export const AuthProvider = ({ children }) => {
     if (res && res.data) {
       const { user: userData, token: userToken } = res.data;
 
-      // Save credentials in AsyncStorage
       await tokenStorage.saveToken(userToken);
       await tokenStorage.saveUser(userData);
 
-      // Update state to trigger navigation to authenticated view
       setToken(userToken);
       setUser(userData);
       return res;
@@ -61,33 +122,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   /**
-   * Log in user by calling POST /api/auth/login via Axios
-   */
-  const login = async (email, password) => {
-    try {
-      const res = await authApi.login({
-        email: email.trim().toLowerCase(),
-        password,
-      });
-
-      if (res && res.data) {
-        const { user: userData, token: userToken } = res.data;
-
-        await tokenStorage.saveToken(userToken);
-        await tokenStorage.saveUser(userData);
-
-        setToken(userToken);
-        setUser(userData);
-        return res;
-      }
-    } catch (apiError) {
-      // Re-throw API error with server message
-      throw apiError;
-    }
-  };
-
-  /**
-   * Demo mode login for rapid UI evaluation
+   * Demo mode login for quick UI exploration
    */
   const loginDemo = async () => {
     const demoUser = mockUser;
@@ -99,15 +134,6 @@ export const AuthProvider = ({ children }) => {
     setToken(demoToken);
     setUser(demoUser);
     return { data: { user: demoUser, token: demoToken } };
-  };
-
-  /**
-   * Log out and wipe stored credentials
-   */
-  const logout = async () => {
-    await tokenStorage.clearAuth();
-    setUser(null);
-    setToken(null);
   };
 
   return (

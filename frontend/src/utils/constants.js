@@ -22,6 +22,7 @@ export const EXPENSE_CATEGORIES = [
 ];
 
 export const STORAGE_KEYS = {
-  AUTH_TOKEN: '@pennywise_auth_token',
-  USER_DATA: '@pennywise_user_data',
+  // Expo SecureStore keys must only contain alphanumeric characters, ., -, and _
+  AUTH_TOKEN: 'pennywise_auth_token',
+  USER_DATA: 'pennywise_user_data',
 };

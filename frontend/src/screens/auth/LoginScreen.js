@@ -7,6 +7,8 @@ import {
   TouchableOpacity,
   Alert,
   StatusBar,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import colors from '../../theme/colors';
 import spacing from '../../theme/spacing';
@@ -16,30 +18,57 @@ import CustomButton from '../../components/common/CustomButton';
 import CustomInput from '../../components/common/CustomInput';
 import Header from '../../components/common/Header';
 import { useAuth } from '../../hooks/useAuth';
+import { isValidEmail } from '../../utils/validators';
 
 /**
  * Fintech Branded LoginScreen
- * Supports Email/Password, toggleable password visibility,
- * and a 1-tap "Demo User" shortcut for instant testing.
+ * Connects directly to backend POST /api/auth/login via Axios in AuthContext.
+ * Features:
+ * - Email & Password inputs with visibility toggle
+ * - Client-side validation & error banners
+ * - ActivityIndicator loading state on submit button
+ * - Instant transition to HomeScreen on successful login
+ * - Secure token storage via Expo SecureStore
+ * - Navigation links to Register and ForgotPassword
  */
 export const LoginScreen = ({ navigation }) => {
   const { login, loginDemo } = useAuth();
-  const [email, setEmail] = useState('alex.rivera@pennywise.app');
-  const [password, setPassword] = useState('password123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [demoLoading, setDemoLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState(null);
 
   const handleLogin = async () => {
-    if (!email || !password) {
-      Alert.alert('Validation Error', 'Please enter your email and password.');
+    setErrorMessage(null);
+
+    // 1. Client-side input validation
+    if (!email.trim()) {
+      setErrorMessage('Please enter your email address');
       return;
     }
 
+    if (!isValidEmail(email)) {
+      setErrorMessage('Please enter a valid email address');
+      return;
+    }
+
+    if (!password) {
+      setErrorMessage('Please enter your password');
+      return;
+    }
+
+    // 2. Submit credentials to backend API via Axios
     try {
       setLoading(true);
       await login(email, password);
+      // On success, AuthContext updates state, automatically navigating to Home
     } catch (err) {
-      Alert.alert('Login Error', err.message || 'Failed to authenticate');
+      console.error('[LoginScreen] Login error:', err);
+      const serverMessage =
+        err.message || 'Invalid email address or password. Please try again.';
+      setErrorMessage(serverMessage);
+      Alert.alert('Sign In Failed', serverMessage);
     } finally {
       setLoading(false);
     }
@@ -57,120 +86,149 @@ export const LoginScreen = ({ navigation }) => {
   };
 
   return (
-    <View style={styles.container}>
-      <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
+    <KeyboardAvoidingView
+      style={styles.keyboardContainer}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <View style={styles.container}>
+        <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
 
-      <Header
-        title=""
-        showBack
-        onBack={() => navigation.goBack()}
-        transparent
-      />
+        <Header
+          title=""
+          showBack={navigation.canGoBack()}
+          onBack={() => navigation.goBack()}
+          transparent
+        />
 
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Title Area */}
-        <View style={styles.titleSection}>
-          <View style={styles.badgePill}>
-            <Text style={styles.badgeText}>SECURE ACCESS</Text>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* Title Area */}
+          <View style={styles.titleSection}>
+            <View style={styles.badgePill}>
+              <Text style={styles.badgeText}>SECURE ACCESS</Text>
+            </View>
+            <Text style={styles.title}>Welcome back 👋</Text>
+            <Text style={styles.subtitle}>
+              Log in to manage your shared expenses, track group balances, and settle up.
+            </Text>
           </View>
-          <Text style={styles.title}>Welcome back 👋</Text>
-          <Text style={styles.subtitle}>
-            Enter your credentials to manage your shared balances and settle up.
-          </Text>
-        </View>
 
-        {/* Input Form */}
-        <View style={styles.formCard}>
-          <CustomInput
-            label="Email Address"
-            placeholder="e.g. alex@example.com"
-            value={email}
-            onChangeText={setEmail}
-            keyboardType="email-address"
-            autoCapitalize="none"
-          />
+          {/* Inline Error Banner */}
+          {errorMessage ? (
+            <View style={styles.errorBanner}>
+              <Text style={styles.errorBannerIcon}>⚠️</Text>
+              <Text style={styles.errorBannerText}>{errorMessage}</Text>
+            </View>
+          ) : null}
 
-          <CustomInput
-            label="Password"
-            placeholder="Enter your password"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-          />
+          {/* Input Form */}
+          <View style={styles.formCard}>
+            <CustomInput
+              label="Email Address"
+              placeholder="e.g. alex@example.com"
+              value={email}
+              onChangeText={(text) => {
+                setEmail(text);
+                if (errorMessage) setErrorMessage(null);
+              }}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
 
-          <TouchableOpacity
-            activeOpacity={0.7}
-            onPress={() => navigation.navigate('ForgotPassword')}
-            style={styles.forgotBtn}
-          >
-            <Text style={styles.forgotText}>Forgot password?</Text>
-          </TouchableOpacity>
+            <CustomInput
+              label="Password"
+              placeholder="Enter your password"
+              value={password}
+              onChangeText={(text) => {
+                setPassword(text);
+                if (errorMessage) setErrorMessage(null);
+              }}
+              secureTextEntry
+            />
 
-          <CustomButton
-            title="Sign In"
-            size="lg"
-            variant="primary"
-            fullWidth
-            loading={loading}
-            onPress={handleLogin}
-            style={styles.signInBtn}
-          />
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => navigation.navigate('ForgotPassword')}
+              style={styles.forgotBtn}
+            >
+              <Text style={styles.forgotText}>Forgot password?</Text>
+            </TouchableOpacity>
 
-          {/* Quick Demo Mode Button */}
-          <CustomButton
-            title="⚡ Instant Demo Sign-In"
-            size="md"
-            variant="secondary"
-            fullWidth
-            loading={demoLoading}
-            onPress={handleQuickDemo}
-            style={styles.demoBtn}
-          />
-        </View>
+            <CustomButton
+              title="Sign In"
+              size="lg"
+              variant="primary"
+              fullWidth
+              loading={loading}
+              disabled={loading}
+              onPress={handleLogin}
+              style={styles.signInBtn}
+            />
 
-        {/* Social / Alternative divider */}
-        <View style={styles.dividerRow}>
-          <View style={styles.dividerLine} />
-          <Text style={styles.dividerText}>or continue with</Text>
-          <View style={styles.dividerLine} />
-        </View>
+            {/* Quick Demo Mode Button */}
+            <CustomButton
+              title="⚡ Instant Demo Sign-In"
+              size="md"
+              variant="secondary"
+              fullWidth
+              loading={demoLoading}
+              disabled={loading || demoLoading}
+              onPress={handleQuickDemo}
+              style={styles.demoBtn}
+            />
+          </View>
 
-        <View style={styles.socialRow}>
-          <TouchableOpacity
-            style={styles.socialBtn}
-            activeOpacity={0.8}
-            onPress={() => handleQuickDemo()}
-          >
-            <Text style={styles.socialIcon}>🍏</Text>
-            <Text style={styles.socialText}>Apple</Text>
-          </TouchableOpacity>
+          {/* Social / Alternative divider */}
+          <View style={styles.dividerRow}>
+            <View style={styles.dividerLine} />
+            <Text style={styles.dividerText}>or continue with</Text>
+            <View style={styles.dividerLine} />
+          </View>
 
-          <TouchableOpacity
-            style={styles.socialBtn}
-            activeOpacity={0.8}
-            onPress={() => handleQuickDemo()}
-          >
-            <Text style={styles.socialIcon}>🌐</Text>
-            <Text style={styles.socialText}>Google</Text>
-          </TouchableOpacity>
-        </View>
+          <View style={styles.socialRow}>
+            <TouchableOpacity
+              style={styles.socialBtn}
+              activeOpacity={0.8}
+              onPress={() => handleQuickDemo()}
+            >
+              <Text style={styles.socialIcon}>🍏</Text>
+              <Text style={styles.socialText}>Apple</Text>
+            </TouchableOpacity>
 
-        {/* Bottom Switch Link */}
-        <View style={styles.footerLinkRow}>
-          <Text style={styles.footerPrompt}>Don't have an account? </Text>
-          <TouchableOpacity onPress={() => navigation.navigate('Register')}>
-            <Text style={styles.footerLink}>Create One</Text>
-          </TouchableOpacity>
-        </View>
-      </ScrollView>
-    </View>
+            <TouchableOpacity
+              style={styles.socialBtn}
+              activeOpacity={0.8}
+              onPress={() => handleQuickDemo()}
+            >
+              <Text style={styles.socialIcon}>🌐</Text>
+              <Text style={styles.socialText}>Google</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Bottom Switch Link */}
+          <View style={styles.footerLinkRow}>
+            <Text style={styles.footerPrompt}>Don't have an account? </Text>
+            <TouchableOpacity
+              onPress={() => navigation.navigate('Register')}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <Text style={styles.footerLink}>Create One</Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      </View>
+    </KeyboardAvoidingView>
   );
 };
 
 const styles = StyleSheet.create({
+  keyboardContainer: {
+    flex: 1,
+  },
   container: {
     flex: 1,
     backgroundColor: colors.white,
@@ -181,7 +239,7 @@ const styles = StyleSheet.create({
   },
   titleSection: {
     marginTop: moderateScale(8),
-    marginBottom: moderateScale(24),
+    marginBottom: moderateScale(20),
   },
   badgePill: {
     alignSelf: 'flex-start',
@@ -189,7 +247,7 @@ const styles = StyleSheet.create({
     borderRadius: spacing.borderRadius.xs,
     paddingHorizontal: moderateScale(10),
     paddingVertical: moderateScale(3),
-    marginBottom: moderateScale(10),
+    marginBottom: moderateScale(8),
   },
   badgeText: {
     ...typography.caption,
@@ -207,6 +265,26 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     marginTop: moderateScale(6),
     lineHeight: moderateScale(22),
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.dangerSoft,
+    borderWidth: 1,
+    borderColor: colors.dangerLight,
+    borderRadius: spacing.borderRadius.md,
+    paddingHorizontal: moderateScale(12),
+    paddingVertical: moderateScale(10),
+    marginBottom: moderateScale(16),
+  },
+  errorBannerIcon: {
+    fontSize: moderateScale(16),
+    marginRight: moderateScale(8),
+  },
+  errorBannerText: {
+    ...typography.bodySmallBold,
+    color: colors.dangerDark,
+    flex: 1,
   },
   formCard: {
     backgroundColor: colors.white,
