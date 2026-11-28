@@ -3,6 +3,15 @@ import { tokenStorage } from '../storage/tokenStorage';
 
 const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
 
+let unauthorizedHandler = null;
+
+/**
+ * Register a callback to be invoked whenever an authenticated request receives HTTP 401
+ */
+export const setUnauthorizedHandler = (handler) => {
+  unauthorizedHandler = handler;
+};
+
 export const apiClient = axios.create({
   baseURL: BASE_URL,
   timeout: 10000,
@@ -11,7 +20,7 @@ export const apiClient = axios.create({
   },
 });
 
-// Request interceptor: attach bearer token to requests if available
+// Request interceptor: attach bearer token from SecureStore if available
 apiClient.interceptors.request.use(
   async (config) => {
     try {
@@ -27,10 +36,21 @@ apiClient.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor: extract response payload and normalize error messages
+// Response interceptor: extract response payload and handle 401 unauthorized globally
 apiClient.interceptors.response.use(
   (response) => response.data,
-  (error) => {
+  async (error) => {
+    const status = error.response?.status;
+    const requestUrl = error.config?.url || '';
+
+    // Automatically trigger logout / redirect to Login on 401 for protected routes
+    const isAuthEndpoint =
+      requestUrl.includes('/auth/login') || requestUrl.includes('/auth/register');
+
+    if (status === 401 && !isAuthEndpoint && unauthorizedHandler) {
+      await unauthorizedHandler();
+    }
+
     const responseData = error.response?.data;
     const message =
       responseData?.message ||
@@ -39,7 +59,7 @@ apiClient.interceptors.response.use(
       'Network request failed. Please check your connection.';
 
     const customError = new Error(message);
-    customError.statusCode = error.response?.status;
+    customError.statusCode = status;
     customError.data = responseData;
     customError.errors = responseData?.errors;
     return Promise.reject(customError);

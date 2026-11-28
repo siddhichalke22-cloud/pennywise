@@ -15,7 +15,7 @@ const Stack = createNativeStackNavigator();
 export const AuthNavigator = () => {
   return (
     <Stack.Navigator
-      initialRouteName="Splash"
+      initialRouteName="Login"
       screenOptions={{
         headerShown: false,
         animation: 'fade',

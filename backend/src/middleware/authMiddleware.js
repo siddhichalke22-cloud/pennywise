@@ -21,19 +21,20 @@ const protect = async (req, res, next) => {
 
       req.user = await User.findById(decoded.id).select('-password');
       if (!req.user) {
-        return sendResponse(res, 401, false, 'User not found for this token');
+        return sendResponse(res, 401, false, 'User not found or account removed');
       }
 
       return next();
     } catch (error) {
-      console.error('[AuthMiddleware] Verification error:', error.message);
-      return sendResponse(res, 401, false, 'Not authorized, token invalid or expired');
+      const message =
+        error.name === 'TokenExpiredError'
+          ? 'Session expired, please log in again'
+          : 'Not authorized, token invalid';
+      return sendResponse(res, 401, false, message);
     }
   }
 
-  if (!token) {
-    return sendResponse(res, 401, false, 'Not authorized, no token provided');
-  }
+  return sendResponse(res, 401, false, 'Not authorized, no token provided');
 };
 
 module.exports = {

@@ -1,6 +1,7 @@
 import React, { createContext, useState, useEffect, useCallback } from 'react';
 import { tokenStorage } from '../services/storage/tokenStorage';
 import { authApi } from '../services/api/authApi';
+import { setUnauthorizedHandler } from '../services/api/apiClient';
 import { currentUser as mockUser } from '../data/dummyData';
 
 export const AuthContext = createContext(null);
@@ -23,6 +24,12 @@ export const AuthProvider = ({ children }) => {
       setToken(null);
     }
   }, []);
+
+  // Wire global 401 unauthorized handler so expired/invalid tokens redirect to Login
+  useEffect(() => {
+    setUnauthorizedHandler(logout);
+    return () => setUnauthorizedHandler(null);
+  }, [logout]);
 
   /**
    * Restore saved session on app launch
@@ -49,9 +56,7 @@ export const AuthProvider = ({ children }) => {
             }
           } catch (verifyError) {
             console.warn('[AuthContext] Token verification error:', verifyError.message);
-            // If token has expired or is invalid (401), automatically clear session
             if (verifyError.statusCode === 401) {
-              console.log('[AuthContext] Session expired, redirecting to login');
               await logout();
             }
           }
@@ -68,8 +73,6 @@ export const AuthProvider = ({ children }) => {
 
   /**
    * Log in user via POST /api/auth/login
-   * @param {string} email
-   * @param {string} password
    */
   const login = async (email, password) => {
     const res = await authApi.login({
@@ -80,12 +83,9 @@ export const AuthProvider = ({ children }) => {
     if (res && res.data) {
       const { user: userData, token: userToken } = res.data;
 
-      // Store JWT token securely via Expo SecureStore
       await tokenStorage.saveToken(userToken);
-      // Store user metadata
       await tokenStorage.saveUser(userData);
 
-      // Update state to trigger navigation to Home
       setToken(userToken);
       setUser(userData);
       return res;
@@ -96,9 +96,6 @@ export const AuthProvider = ({ children }) => {
 
   /**
    * Register a new user via POST /api/auth/register
-   * @param {string} name
-   * @param {string} email
-   * @param {string} password
    */
   const register = async (name, email, password) => {
     const res = await authApi.register({
