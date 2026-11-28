@@ -1,21 +1,35 @@
 const Group = require('../models/Group');
+const { GROUP_CATEGORIES } = require('../utils/constants');
 const { sendResponse } = require('../utils/apiResponse');
 
 /**
- * Create a new group
- * POST /api/groups
+ * Create a new expense-sharing group
+ * POST /api/groups (Protected)
  */
 const createGroup = async (req, res, next) => {
   try {
     const { name, description, category, currency } = req.body;
+
+    const normalizedCategory =
+      category && Object.values(GROUP_CATEGORIES).includes(category.toLowerCase())
+        ? category.toLowerCase()
+        : GROUP_CATEGORIES.OTHER;
+
+    // Create group with authenticated user as creator and first admin member
     const group = await Group.create({
-      name,
-      description,
-      category,
+      name: name.trim(),
+      description: description ? description.trim() : '',
+      category: normalizedCategory,
       currency: currency || 'USD',
       createdBy: req.user._id,
       members: [{ user: req.user._id, role: 'admin' }],
     });
+
+    // Populate creator and member details for immediate frontend display
+    await group.populate([
+      { path: 'createdBy', select: 'name email avatar' },
+      { path: 'members.user', select: 'name email avatar' },
+    ]);
 
     return sendResponse(res, 201, true, 'Group created successfully', group);
   } catch (error) {
@@ -24,14 +38,15 @@ const createGroup = async (req, res, next) => {
 };
 
 /**
- * Get all groups for the authenticated user
- * GET /api/groups
+ * Get all groups belonging to the logged-in user
+ * GET /api/groups (Protected)
  */
 const getUserGroups = async (req, res, next) => {
   try {
     const groups = await Group.find({ 'members.user': req.user._id })
+      .populate('createdBy', 'name email avatar')
       .populate('members.user', 'name email avatar')
-      .sort({ updatedAt: -1 });
+      .sort({ createdAt: -1 });
 
     return sendResponse(res, 200, true, 'Groups retrieved successfully', groups);
   } catch (error) {
@@ -41,16 +56,23 @@ const getUserGroups = async (req, res, next) => {
 
 /**
  * Get single group details
- * GET /api/groups/:id
+ * GET /api/groups/:id (Protected)
  */
 const getGroupById = async (req, res, next) => {
   try {
     const group = await Group.findById(req.params.id)
       .populate('members.user', 'name email avatar')
-      .populate('createdBy', 'name email');
+      .populate('createdBy', 'name email avatar');
 
     if (!group) {
       return sendResponse(res, 404, false, 'Group not found');
+    }
+
+    const isMember = group.members.some(
+      (m) => m.user._id.toString() === req.user._id.toString()
+    );
+    if (!isMember) {
+      return sendResponse(res, 403, false, 'You do not have access to this group');
     }
 
     return sendResponse(res, 200, true, 'Group details retrieved', group);
@@ -61,7 +83,7 @@ const getGroupById = async (req, res, next) => {
 
 /**
  * Add a member to a group
- * POST /api/groups/:id/members
+ * POST /api/groups/:id/members (Protected)
  */
 const addMember = async (req, res, next) => {
   try {
@@ -79,6 +101,7 @@ const addMember = async (req, res, next) => {
 
     group.members.push({ user: userId, role: 'member' });
     await group.save();
+    await group.populate('members.user', 'name email avatar');
 
     return sendResponse(res, 200, true, 'Member added to group', group);
   } catch (error) {
