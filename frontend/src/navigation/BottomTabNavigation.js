@@ -102,7 +102,7 @@ export const BottomTabNavigation = () => {
         name="Home"
         component={HomeScreen}
         options={{
-          tabBarLabel: 'Home',
+          tabBarLabel: 'Dashboard',
         }}
       />
       <Tab.Screen

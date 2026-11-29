@@ -32,6 +32,8 @@ export const ExpenseCard = ({ expense, currentUserId, onPress, style }) => {
   if (!expense) return null;
 
   const title = expense.title || expense.description || 'Expense';
+  const groupLabel = expense.groupName || expense.group?.name || '';
+  const currency = expense.currency || expense.group?.currency || 'USD';
   const categoryIcon =
     expense.categoryIcon ||
     CATEGORY_ICONS[(expense.category || 'other').toLowerCase()] ||
@@ -95,11 +97,11 @@ export const ExpenseCard = ({ expense, currentUserId, onPress, style }) => {
           </Text>
 
           <View style={styles.metaRow}>
-            {expense.groupName ? (
+            {groupLabel ? (
               <>
                 <View style={styles.groupPill}>
                   <Text style={styles.groupText} numberOfLines={1}>
-                    {expense.groupName}
+                    {groupLabel}
                   </Text>
                 </View>
                 <Text style={styles.metaDot}>•</Text>
