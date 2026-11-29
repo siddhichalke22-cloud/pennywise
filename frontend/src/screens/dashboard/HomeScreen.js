@@ -235,6 +235,7 @@ export const HomeScreen = ({ navigation }) => {
           totalOwe={summary.totalOwe}
           currency={currency}
           onAddExpense={() => {
+            if (!requireOnline('add an expense')) return;
             if (groups.length > 0) {
               navigation.navigate('GroupsTab', {
                 screen: 'AddExpense',
@@ -262,18 +263,20 @@ export const HomeScreen = ({ navigation }) => {
             title="+ Create Group"
             variant="primary"
             size="md"
-            onPress={() =>
-              navigation.navigate('GroupsTab', { screen: 'CreateGroup' })
-            }
+            onPress={() => {
+              if (!requireOnline('create a group')) return;
+              navigation.navigate('GroupsTab', { screen: 'CreateGroup' });
+            }}
             style={styles.groupActionBtn}
           />
           <CustomButton
             title="🔑 Join Group"
             variant="secondary"
             size="md"
-            onPress={() =>
-              navigation.navigate('GroupsTab', { screen: 'JoinGroup' })
-            }
+            onPress={() => {
+              if (!requireOnline('join a group')) return;
+              navigation.navigate('GroupsTab', { screen: 'JoinGroup' });
+            }}
             style={styles.groupActionBtn}
           />
         </View>
