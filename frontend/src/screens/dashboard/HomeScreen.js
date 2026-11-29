@@ -21,6 +21,8 @@ import EmptyState from '../../components/common/EmptyState';
 import Avatar from '../../components/common/Avatar';
 import { useAuth } from '../../hooks/useAuth';
 import { userApi } from '../../services/api/userApi';
+import { notificationApi } from '../../services/api/notificationApi';
+import { registerForPushNotificationsAsync } from '../../services/notifications/pushNotificationService';
 import { formatCurrency } from '../../utils/currencyFormatter';
 import { formatDate } from '../../utils/dateFormatter';
 
@@ -41,6 +43,7 @@ export const HomeScreen = ({ navigation }) => {
 
   const [dashboard, setDashboard] = useState(null);
   const [activeFilter, setActiveFilter] = useState('ALL'); // 'ALL' | 'LENT' | 'OWE'
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
@@ -48,13 +51,30 @@ export const HomeScreen = ({ navigation }) => {
   const fetchDashboard = useCallback(async () => {
     try {
       setError(null);
-      const res = await userApi.getDashboard();
-      setDashboard(res.data);
+      const [dashRes, notifRes] = await Promise.allSettled([
+        userApi.getDashboard(),
+        notificationApi.getNotifications(),
+      ]);
+
+      if (dashRes.status === 'fulfilled') {
+        setDashboard(dashRes.value.data);
+      } else {
+        setError(dashRes.reason?.message || 'Unable to load dashboard data.');
+      }
+
+      if (notifRes.status === 'fulfilled' && notifRes.value?.data) {
+        setUnreadNotifications(notifRes.value.data.unreadCount || 0);
+      }
     } catch (err) {
       setError(err.message || 'Unable to load dashboard data.');
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    // Attempt Expo Push Notification setup on physical device
+    registerForPushNotificationsAsync().catch(() => {});
   }, []);
 
   useEffect(() => {
