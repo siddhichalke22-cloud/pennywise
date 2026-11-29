@@ -5,6 +5,7 @@ import WelcomeScreen from '../screens/auth/WelcomeScreen';
 import LoginScreen from '../screens/auth/LoginScreen';
 import RegisterScreen from '../screens/auth/RegisterScreen';
 import ForgotPasswordScreen from '../screens/auth/ForgotPasswordScreen';
+import JoinGroupScreen from '../screens/groups/JoinGroupScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -36,6 +37,11 @@ export const AuthNavigator = () => {
       <Stack.Screen
         name="ForgotPassword"
         component={ForgotPasswordScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="JoinGroup"
+        component={JoinGroupScreen}
         options={{ animation: 'slide_from_right' }}
       />
     </Stack.Navigator>
