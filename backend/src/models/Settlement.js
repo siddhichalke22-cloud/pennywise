@@ -7,6 +7,7 @@ const settlementSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Group',
       required: true,
+      index: true,
     },
     payer: {
       type: mongoose.Schema.Types.ObjectId,
@@ -20,8 +21,8 @@ const settlementSchema = new mongoose.Schema(
     },
     amount: {
       type: Number,
-      required: true,
-      min: 0.01,
+      required: [true, 'Settlement amount is required'],
+      min: [0.01, 'Settlement amount must be greater than 0'],
     },
     currency: {
       type: String,
@@ -33,18 +34,43 @@ const settlementSchema = new mongoose.Schema(
       enum: Object.values(SETTLEMENT_STATUS),
       default: SETTLEMENT_STATUS.COMPLETED,
     },
-    notes: {
-      type: String,
-      default: '',
+    date: {
+      type: Date,
+      default: Date.now,
     },
     settledAt: {
       type: Date,
       default: Date.now,
     },
+    recordedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+    },
+    notes: {
+      type: String,
+      trim: true,
+      maxlength: 200,
+      default: '',
+    },
+    idempotencyKey: {
+      type: String,
+      unique: true,
+      sparse: true,
+    },
   },
   {
     timestamps: true,
+    toJSON: { virtuals: true },
+    toObject: { virtuals: true },
   }
 );
+
+settlementSchema.virtual('sender').get(function () {
+  return this.payer;
+});
+
+settlementSchema.virtual('receiver').get(function () {
+  return this.payee;
+});
 
 module.exports = mongoose.model('Settlement', settlementSchema);
