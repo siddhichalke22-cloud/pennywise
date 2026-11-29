@@ -7,6 +7,11 @@ const {
   toCents,
   fromCents,
 } = require('../services/splitCalculationService');
+const {
+  notifyExpenseAdded,
+  notifyExpenseUpdated,
+  notifyExpenseDeleted,
+} = require('../services/notificationService');
 const { sendResponse } = require('../utils/apiResponse');
 
 /**
@@ -181,6 +186,8 @@ const createExpense = async (req, res, next) => {
       { path: 'splits.user', select: 'name email avatar' },
       { path: 'createdBy', select: 'name email' },
     ]);
+
+    await notifyExpenseAdded(group, expense, req.user);
 
     return sendResponse(res, 201, true, 'Expense added successfully', {
       ...expense.toObject(),
@@ -370,6 +377,8 @@ const updateExpense = async (req, res, next) => {
       { path: 'createdBy', select: 'name email' },
     ]);
 
+    await notifyExpenseUpdated(group, expense, req.user);
+
     return sendResponse(res, 200, true, 'Expense updated successfully', {
       ...expense.toObject(),
       groupSummary: { totalExpenses, balances },
@@ -405,10 +414,16 @@ const deleteExpense = async (req, res, next) => {
       return sendResponse(res, 403, false, permission.message);
     }
 
+    const deletedTitle = expense.title || expense.description || 'Expense';
+    const deletedAmount = expense.amount;
+    const deletedCurrency = expense.currency;
+
     await expense.deleteOne();
 
     // Always recalculate group balances server-side after deletion
     const { totalExpenses, balances } = await recalculateGroupBalancesFromDB(group._id);
+
+    await notifyExpenseDeleted(group, deletedTitle, deletedAmount, deletedCurrency, req.user);
 
     return sendResponse(res, 200, true, 'Expense deleted successfully', {
       deletedExpenseId: expenseId,

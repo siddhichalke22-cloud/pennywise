@@ -60,7 +60,7 @@ export const ProfileScreen = () => {
           <View style={styles.divider} />
           <View style={styles.infoRow}>
             <Text style={styles.infoLabel}>App Version</Text>
-            <Text style={styles.infoValue}>v1.0.0 (Expo 52)</Text>
+            <Text style={styles.infoValue}>v1.0.0 (Expo 58)</Text>
           </View>
         </View>
 

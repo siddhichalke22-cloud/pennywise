@@ -1,6 +1,7 @@
 const Group = require('../models/Group');
 const { getGroupBalancesFromDB } = require('../services/balanceService');
 const { simplifyGroupDebts } = require('../services/debtSimplificationService');
+const { notifyMemberJoined } = require('../services/notificationService');
 const { GROUP_CATEGORIES } = require('../utils/constants');
 const { sendResponse } = require('../utils/apiResponse');
 
@@ -193,6 +194,11 @@ const addMember = async (req, res, next) => {
     group.members.push({ user: userId, role: 'member' });
     await group.save();
     await group.populate('members.user', 'name email avatar');
+
+    const addedMember = group.members.find(
+      (m) => m.user && m.user._id.toString() === userId.toString()
+    );
+    await notifyMemberJoined(group, addedMember?.user || { _id: userId, name: 'A new member' });
 
     return sendResponse(res, 200, true, 'Member added to group', group);
   } catch (error) {

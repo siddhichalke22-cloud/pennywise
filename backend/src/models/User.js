@@ -37,6 +37,12 @@ const userSchema = new mongoose.Schema(
       uppercase: true,
       maxlength: 3,
     },
+    expoPushTokens: [
+      {
+        type: String,
+        trim: true,
+      },
+    ],
   },
   {
     timestamps: true, // Automatically manages createdAt and updatedAt
