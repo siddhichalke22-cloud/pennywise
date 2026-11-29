@@ -13,8 +13,21 @@ const notFoundHandler = (req, res, next) => {
  * Global centralized error handler
  */
 const errorHandler = (err, req, res, next) => {
-  const statusCode = res.statusCode === 200 ? 500 : res.statusCode;
-  const message = err.message || 'Internal Server Error';
+  let statusCode = res.statusCode === 200 ? 500 : res.statusCode;
+  let message = err.message || 'Internal Server Error';
+
+  if (err.name === 'CastError') {
+    statusCode = 400;
+    message = `Invalid ${err.path || 'resource'} identifier`;
+  } else if (err.name === 'ValidationError') {
+    statusCode = 400;
+    message = Object.values(err.errors || {})
+      .map((e) => e.message)
+      .join(', ') || message;
+  } else if (err.code === 11000) {
+    statusCode = 409;
+    message = 'Duplicate value violates unique constraint';
+  }
 
   console.error(`[Error] ${statusCode} - ${message}`);
 

@@ -106,7 +106,7 @@ const updateProfile = async (req, res, next) => {
     }
 
     if (name !== undefined) {
-      if (!name || name.trim().length < 2) {
+      if (typeof name !== 'string' || name.trim().length < 2) {
         return sendResponse(res, 400, false, 'Name must be at least 2 characters long');
       }
       user.name = name.trim();
@@ -114,6 +114,9 @@ const updateProfile = async (req, res, next) => {
 
     if (defaultCurrency !== undefined) {
       const validCurrencies = ['USD', 'EUR', 'GBP', 'INR', 'JPY', 'CAD', 'AUD'];
+      if (typeof defaultCurrency !== 'string') {
+        return sendResponse(res, 400, false, 'Currency code must be a valid string');
+      }
       const curr = defaultCurrency.trim().toUpperCase();
       if (!validCurrencies.includes(curr)) {
         return sendResponse(
@@ -241,17 +244,19 @@ const getJoinedGroups = async (req, res, next) => {
 const searchUsers = async (req, res, next) => {
   try {
     const { q } = req.query;
-    if (!q || q.trim() === '') {
+    if (!q || typeof q !== 'string' || q.trim() === '') {
       return sendResponse(res, 200, true, 'No search term provided', []);
     }
+
+    const escapedQuery = q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
     const users = await User.find({
       $and: [
         { _id: { $ne: req.user._id } },
         {
           $or: [
-            { name: { $regex: q, $options: 'i' } },
-            { email: { $regex: q, $options: 'i' } },
+            { name: { $regex: escapedQuery, $options: 'i' } },
+            { email: { $regex: escapedQuery, $options: 'i' } },
           ],
         },
       ],

@@ -32,6 +32,22 @@ const calculateDetailedBalances = (members = [], expenses = [], settlements = []
     };
   });
 
+  const ensureLedgerEntry = (uid, userObj = null) => {
+    if (!uid) return null;
+    if (!ledger[uid]) {
+      ledger[uid] = {
+        user: userObj && typeof userObj === 'object' ? userObj : { _id: uid, name: 'Former Member' },
+        role: 'former',
+        joinedAt: null,
+        paidCents: 0,
+        owedCents: 0,
+        settledPaidCents: 0,
+        settledReceivedCents: 0,
+      };
+    }
+    return ledger[uid];
+  };
+
   // 2. Credit payers and debit participants from all group expenses
   let totalExpensesCents = 0;
 
@@ -40,15 +56,17 @@ const calculateDetailedBalances = (members = [], expenses = [], settlements = []
     totalExpensesCents += expenseCents;
 
     const paidById = (expense.paidBy?._id || expense.paidBy?.id || expense.paidBy || '').toString();
-    if (paidById && ledger[paidById]) {
-      ledger[paidById].paidCents += expenseCents;
+    const payerEntry = ensureLedgerEntry(paidById, expense.paidBy);
+    if (payerEntry) {
+      payerEntry.paidCents += expenseCents;
     }
 
     (expense.splits || []).forEach((split) => {
       const splitUserId = (split.user?._id || split.user?.id || split.user || '').toString();
       const shareCents = toCents(split.amount || 0);
-      if (splitUserId && ledger[splitUserId]) {
-        ledger[splitUserId].owedCents += shareCents;
+      const splitEntry = ensureLedgerEntry(splitUserId, split.user);
+      if (splitEntry) {
+        splitEntry.owedCents += shareCents;
       }
     });
   });
@@ -60,11 +78,13 @@ const calculateDetailedBalances = (members = [], expenses = [], settlements = []
     const payerId = (settlement.payer?._id || settlement.payer?.id || settlement.payer || '').toString();
     const payeeId = (settlement.payee?._id || settlement.payee?.id || settlement.payee || '').toString();
 
-    if (payerId && ledger[payerId]) {
-      ledger[payerId].settledPaidCents += sCents;
+    const payerEntry = ensureLedgerEntry(payerId, settlement.payer);
+    if (payerEntry) {
+      payerEntry.settledPaidCents += sCents;
     }
-    if (payeeId && ledger[payeeId]) {
-      ledger[payeeId].settledReceivedCents += sCents;
+    const payeeEntry = ensureLedgerEntry(payeeId, settlement.payee);
+    if (payeeEntry) {
+      payeeEntry.settledReceivedCents += sCents;
     }
   });
 
