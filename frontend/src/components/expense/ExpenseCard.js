@@ -118,10 +118,10 @@ export const ExpenseCard = ({ expense, currentUserId, onPress, style }) => {
 
           <Text style={styles.payerText} numberOfLines={1}>
             {isPaidByMe
-              ? `You paid ${formatCurrency(expense.amount, expense.currency)}`
+              ? `You paid ${formatCurrency(expense.amount, currency)}`
               : `${expense.paidBy?.name || 'Someone'} paid ${formatCurrency(
                   expense.amount,
-                  expense.currency
+                  currency
                 )}`}
           </Text>
         </View>
@@ -133,21 +133,21 @@ export const ExpenseCard = ({ expense, currentUserId, onPress, style }) => {
           <View style={[styles.impactPill, styles.lentPill]}>
             <Text style={styles.lentLabel}>you lent</Text>
             <Text style={styles.lentAmount}>
-              +{formatCurrency(impactAmount, expense.currency)}
+              +{formatCurrency(impactAmount, currency)}
             </Text>
           </View>
         ) : isOwe ? (
           <View style={[styles.impactPill, styles.owePill]}>
             <Text style={styles.oweLabel}>you owe</Text>
             <Text style={styles.oweAmount}>
-              -{formatCurrency(impactAmount, expense.currency)}
+              -{formatCurrency(impactAmount, currency)}
             </Text>
           </View>
         ) : (
           <View style={[styles.impactPill, styles.neutralPill]}>
             <Text style={styles.neutralLabel}>total</Text>
             <Text style={styles.neutralAmount}>
-              {formatCurrency(expense.amount, expense.currency)}
+              {formatCurrency(expense.amount, currency)}
             </Text>
           </View>
         )}
