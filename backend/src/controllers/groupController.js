@@ -1,5 +1,6 @@
 const Group = require('../models/Group');
 const { getGroupBalancesFromDB } = require('../services/balanceService');
+const { simplifyGroupDebts } = require('../services/debtSimplificationService');
 const { GROUP_CATEGORIES } = require('../utils/constants');
 const { sendResponse } = require('../utils/apiResponse');
 
@@ -120,6 +121,50 @@ const getGroupBalances = async (req, res, next) => {
       currency: group.currency || 'USD',
       totalExpenses,
       expenseCount,
+      memberBalances,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Generate a simplified settlement plan from authoritative server-side balances
+ * GET /api/groups/:groupId/settlements (Protected - Group Members Only)
+ */
+const getGroupSettlementPlan = async (req, res, next) => {
+  try {
+    const result = await getGroupBalancesFromDB(req.params.groupId);
+
+    if (!result || !result.group) {
+      return sendResponse(res, 404, false, 'Group not found');
+    }
+
+    const { group, totalExpenses, memberBalances } = result;
+
+    const isMember = group.members.some(
+      (m) => m.user && m.user._id.toString() === req.user._id.toString()
+    );
+    if (!isMember) {
+      return sendResponse(
+        res,
+        403,
+        false,
+        'Access denied. Only group members can view settlement plans.'
+      );
+    }
+
+    const { settlements, totalSettlementAmount, transactionCount } =
+      simplifyGroupDebts(memberBalances);
+
+    return sendResponse(res, 200, true, 'Simplified settlement plan generated', {
+      groupId: group._id,
+      groupName: group.name,
+      currency: group.currency || 'USD',
+      totalExpenses,
+      totalSettlementAmount,
+      transactionCount,
+      settlements,
       memberBalances,
     });
   } catch (error) {
