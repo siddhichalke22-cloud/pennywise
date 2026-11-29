@@ -5,6 +5,7 @@ const {
   toCents,
   fromCents,
 } = require('../services/splitCalculationService');
+const { notifySettlementRecorded } = require('../services/notificationService');
 const { SETTLEMENT_STATUS } = require('../utils/constants');
 const { sendResponse } = require('../utils/apiResponse');
 
@@ -179,6 +180,14 @@ const recordSettlement = async (req, res, next) => {
       { path: 'payee', select: 'name email avatar' },
       { path: 'recordedBy', select: 'name email' },
     ]);
+
+    await notifySettlementRecorded(
+      group,
+      settlement,
+      settlement.payer?.name || 'Payer',
+      settlement.payee?.name || 'Receiver',
+      req.user
+    );
 
     return sendResponse(res, 201, true, 'Settlement recorded successfully!', {
       settlement,

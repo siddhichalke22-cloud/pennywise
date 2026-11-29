@@ -263,6 +263,8 @@ const joinGroupByCode = async (req, res, next) => {
       { path: 'members.user', select: 'name email avatar' },
     ]);
 
+    await notifyMemberJoined(group, req.user);
+
     return sendResponse(res, 200, true, `Successfully joined "${group.name}"!`, group);
   } catch (error) {
     next(error);
