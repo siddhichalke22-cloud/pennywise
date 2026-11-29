@@ -175,6 +175,8 @@ export const GroupDetailScreen = ({ route, navigation }) => {
                 member={memberUser}
                 role={item.role}
                 netBalance={item.netBalance}
+                totalPaid={item.totalPaid}
+                totalOwed={item.totalOwed}
                 currency={group?.currency || 'USD'}
                 isCurrentUser={
                   currentUserId && uid?.toString() === currentUserId.toString()

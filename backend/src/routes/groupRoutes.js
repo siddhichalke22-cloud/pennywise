@@ -4,6 +4,7 @@ const {
   createGroup,
   getUserGroups,
   getGroupById,
+  getGroupBalances,
   addMember,
   validateJoinCode,
   joinGroupByCode,
@@ -65,6 +66,9 @@ router.route('/:id/members')
     validate,
     addMember
   );
+
+// GET /api/groups/:groupId/balances - Server-calculated member net balances
+router.get('/:groupId/balances', getGroupBalances);
 
 // GET /api/groups/:groupId/expenses - Paginated & filterable group expense history
 router.get('/:groupId/expenses', getGroupExpenses);

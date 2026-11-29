@@ -3,6 +3,7 @@ import apiClient from './apiClient';
 export const groupApi = {
   getGroups: () => apiClient.get('/groups'),
   getGroupById: (id) => apiClient.get(`/groups/${id}`),
+  getGroupBalances: (groupId) => apiClient.get(`/groups/${groupId}/balances`),
   createGroup: (data) => apiClient.post('/groups', data),
   addMember: (groupId, userId) => apiClient.post(`/groups/${groupId}/members`, { userId }),
   validateJoinCode: (joinCode) =>

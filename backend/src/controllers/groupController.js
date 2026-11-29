@@ -1,7 +1,5 @@
 const Group = require('../models/Group');
-const Expense = require('../models/Expense');
-const Settlement = require('../models/Settlement');
-const { calculateGroupBalances } = require('../services/splitCalculationService');
+const { getGroupBalancesFromDB } = require('../services/balanceService');
 const { GROUP_CATEGORIES } = require('../utils/constants');
 const { sendResponse } = require('../utils/apiResponse');
 
@@ -64,13 +62,13 @@ const getUserGroups = async (req, res, next) => {
  */
 const getGroupById = async (req, res, next) => {
   try {
-    const group = await Group.findById(req.params.id)
-      .populate('members.user', 'name email avatar')
-      .populate('createdBy', 'name email avatar');
+    const result = await getGroupBalancesFromDB(req.params.id);
 
-    if (!group) {
+    if (!result || !result.group) {
       return sendResponse(res, 404, false, 'Group not found');
     }
+
+    const { group, expenses, totalExpenses, memberBalances } = result;
 
     const isMember = group.members.some(
       (m) => m.user && m.user._id.toString() === req.user._id.toString()
@@ -79,46 +77,50 @@ const getGroupById = async (req, res, next) => {
       return sendResponse(res, 403, false, 'Access denied. Only group members can view this group.');
     }
 
-    const [expenses, settlements] = await Promise.all([
-      Expense.find({ group: group._id })
-        .populate('paidBy', 'name email avatar')
-        .populate('splits.user', 'name email avatar')
-        .sort({ date: -1 }),
-      Settlement.find({ group: group._id }),
-    ]);
-
-    const totalExpenses = Math.round(
-      expenses.reduce((sum, exp) => sum + (exp.amount || 0), 0) * 100
-    ) / 100;
-
-    // Normalize populated user refs to IDs for balance calculation
-    const normalizedExpenses = expenses.map((exp) => ({
-      amount: exp.amount,
-      paidBy: exp.paidBy?._id || exp.paidBy,
-      splits: (exp.splits || []).map((s) => ({
-        user: s.user?._id || s.user,
-        amount: s.amount,
-      })),
-    }));
-
-    const rawBalances = calculateGroupBalances(normalizedExpenses, settlements);
-
-    const memberBalances = group.members.map((m) => {
-      const uid = m.user._id.toString();
-      const netBalance = Math.round((rawBalances[uid] || 0) * 100) / 100;
-      return {
-        user: m.user,
-        role: m.role,
-        joinedAt: m.joinedAt,
-        netBalance,
-      };
-    });
-
     return sendResponse(res, 200, true, 'Group details retrieved', {
       group,
       totalExpenses,
       memberBalances,
       recentExpenses: expenses.slice(0, 20),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Calculate and return authoritative net balances for every member of a group
+ * GET /api/groups/:groupId/balances (Protected - Group Members Only)
+ */
+const getGroupBalances = async (req, res, next) => {
+  try {
+    const result = await getGroupBalancesFromDB(req.params.groupId);
+
+    if (!result || !result.group) {
+      return sendResponse(res, 404, false, 'Group not found');
+    }
+
+    const { group, totalExpenses, expenseCount, memberBalances } = result;
+
+    const isMember = group.members.some(
+      (m) => m.user && m.user._id.toString() === req.user._id.toString()
+    );
+    if (!isMember) {
+      return sendResponse(
+        res,
+        403,
+        false,
+        'Access denied. Only group members can view group balances.'
+      );
+    }
+
+    return sendResponse(res, 200, true, 'Group balances calculated successfully', {
+      groupId: group._id,
+      groupName: group.name,
+      currency: group.currency || 'USD',
+      totalExpenses,
+      expenseCount,
+      memberBalances,
     });
   } catch (error) {
     next(error);
@@ -220,6 +222,7 @@ module.exports = {
   createGroup,
   getUserGroups,
   getGroupById,
+  getGroupBalances,
   addMember,
   validateJoinCode,
   joinGroupByCode,

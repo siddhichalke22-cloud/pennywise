@@ -16,6 +16,8 @@ export const MemberBalanceItem = ({
   member,
   role = 'member',
   netBalance = 0,
+  totalPaid,
+  totalOwed,
   currency = 'USD',
   isCurrentUser = false,
 }) => {
@@ -46,6 +48,12 @@ export const MemberBalanceItem = ({
           <Text style={styles.email} numberOfLines={1}>
             {member.email}
           </Text>
+          {totalPaid !== undefined && totalOwed !== undefined ? (
+            <Text style={styles.breakdownText} numberOfLines={1}>
+              Paid {formatCurrency(totalPaid, currency)} • Share{' '}
+              {formatCurrency(totalOwed, currency)}
+            </Text>
+          ) : null}
         </View>
       </View>
 
@@ -142,6 +150,13 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: colors.textSecondary,
     marginTop: moderateScale(2),
+  },
+  breakdownText: {
+    ...typography.caption,
+    color: colors.primaryDark,
+    fontSize: moderateScale(11),
+    marginTop: moderateScale(2),
+    fontWeight: '500',
   },
   balanceBadge: {
     paddingVertical: moderateScale(5),
