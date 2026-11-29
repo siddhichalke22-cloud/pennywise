@@ -186,7 +186,21 @@ const addMember = async (req, res, next) => {
       return sendResponse(res, 404, false, 'Group not found');
     }
 
-    const alreadyMember = group.members.some((m) => m.user.toString() === userId);
+    const callerIsMember = group.members.some(
+      (m) => m.user.toString() === req.user._id.toString()
+    );
+    if (!callerIsMember) {
+      return sendResponse(
+        res,
+        403,
+        false,
+        'Access denied. Only group members can add new members.'
+      );
+    }
+
+    const alreadyMember = group.members.some(
+      (m) => m.user.toString() === userId.toString()
+    );
     if (alreadyMember) {
       return sendResponse(res, 400, false, 'User is already a member of this group');
     }
