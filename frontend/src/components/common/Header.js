@@ -5,6 +5,7 @@ import {
   StyleSheet,
   TouchableOpacity,
   Platform,
+  StatusBar,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import colors from '../../theme/colors';
@@ -29,13 +30,18 @@ export const Header = ({
   style,
 }) => {
   const insets = useSafeAreaInsets();
+  const topInset = Math.max(
+    insets.top,
+    Platform.OS === 'android' ? StatusBar.currentHeight || 0 : 0,
+    moderateScale(12)
+  );
   const rightSlot = rightElement || rightAction;
 
   return (
     <View
       style={[
         styles.header,
-        { paddingTop: Math.max(insets.top, moderateScale(12)) },
+        { paddingTop: topInset },
         transparent ? styles.transparentHeader : styles.solidHeader,
         style,
       ]}
