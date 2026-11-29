@@ -8,7 +8,7 @@
       "developmentClient": true,
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_API_URL": "http://11.6.4.132:5001/api"
+        "EXPO_PUBLIC_API_URL": "https://probably-constitution-toward-residential.trycloudflare.com/api"
       }
     },
     "preview": {
@@ -17,7 +17,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "http://11.6.4.132:5001/api"
+        "EXPO_PUBLIC_API_URL": "https://probably-constitution-toward-residential.trycloudflare.com/api"
       }
     },
     "production": {
