@@ -27,7 +27,7 @@
       "favicon": "./assets/favicon.png"
     },
     "extra": {
-      "apiUrl": "http://localhost:5000/api"
+      "apiUrl": "http://11.6.4.132:5001/api"
     },
     "plugins": []
   }

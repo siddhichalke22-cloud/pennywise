@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   View,
   TextInput,
   Text,
   StyleSheet,
   TouchableOpacity,
+  Pressable,
 } from 'react-native';
 import colors from '../../theme/colors';
 import spacing from '../../theme/spacing';
@@ -35,6 +36,7 @@ export const CustomInput = ({
 }) => {
   const [isFocused, setIsFocused] = useState(false);
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
+  const inputRef = useRef(null);
 
   const isSecure = secureTextEntry && !isPasswordVisible;
 
@@ -42,7 +44,12 @@ export const CustomInput = ({
     <View style={[styles.container, containerStyle]}>
       {label && <Text style={styles.label}>{label}</Text>}
 
-      <View
+      <Pressable
+        onPress={() => {
+          if (!disabled) {
+            inputRef.current?.focus();
+          }
+        }}
         style={[
           styles.inputWrapper,
           isFocused && styles.focusedInputWrapper,
@@ -53,6 +60,7 @@ export const CustomInput = ({
         {leftIcon && <View style={styles.leftIconContainer}>{leftIcon}</View>}
 
         <TextInput
+          ref={inputRef}
           style={[styles.input, inputStyle]}
           value={value}
           onChangeText={onChangeText}
@@ -62,6 +70,7 @@ export const CustomInput = ({
           keyboardType={keyboardType}
           autoCapitalize={autoCapitalize}
           editable={!disabled}
+          showSoftInputOnFocus
           onFocus={() => setIsFocused(true)}
           onBlur={() => setIsFocused(false)}
           {...rest}
@@ -81,7 +90,7 @@ export const CustomInput = ({
         ) : rightIcon ? (
           <View style={styles.rightIconContainer}>{rightIcon}</View>
         ) : null}
-      </View>
+      </Pressable>
 
       {error ? (
         <Text style={styles.errorText}>⚠️ {error}</Text>
