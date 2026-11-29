@@ -268,6 +268,7 @@ module.exports = {
   getUserGroups,
   getGroupById,
   getGroupBalances,
+  getGroupSettlementPlan,
   addMember,
   validateJoinCode,
   joinGroupByCode,
