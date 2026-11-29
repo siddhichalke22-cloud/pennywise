@@ -19,7 +19,10 @@ import CustomButton from '../../components/common/CustomButton';
 import LoadingIndicator from '../../components/common/LoadingIndicator';
 import EmptyState from '../../components/common/EmptyState';
 import Avatar from '../../components/common/Avatar';
+import OfflineNotice from '../../components/common/OfflineNotice';
+import offlineStorage from '../../services/storage/offlineStorage';
 import { useAuth } from '../../hooks/useAuth';
+import { useNetwork } from '../../hooks/useNetwork';
 import { userApi } from '../../services/api/userApi';
 import { notificationApi } from '../../services/api/notificationApi';
 import { registerForPushNotificationsAsync } from '../../services/notifications/pushNotificationService';
@@ -39,11 +42,13 @@ import { formatDate } from '../../utils/dateFormatter';
  */
 export const HomeScreen = ({ navigation }) => {
   const { user } = useAuth();
+  const { isOffline, requireOnline } = useNetwork();
   const currentUserId = (user?.id || user?._id || '').toString();
 
   const [dashboard, setDashboard] = useState(null);
   const [activeFilter, setActiveFilter] = useState('ALL'); // 'ALL' | 'LENT' | 'OWE'
   const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [lastSynchronized, setLastSynchronized] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
@@ -56,17 +61,33 @@ export const HomeScreen = ({ navigation }) => {
         notificationApi.getNotifications(),
       ]);
 
-      if (dashRes.status === 'fulfilled') {
+      if (dashRes.status === 'fulfilled' && dashRes.value?.data) {
         setDashboard(dashRes.value.data);
+        setLastSynchronized(new Date().toISOString());
+        offlineStorage.saveDashboard(dashRes.value.data);
       } else {
-        setError(dashRes.reason?.message || 'Unable to load dashboard data.');
+        // Fallback to cached dashboard
+        const cached = await offlineStorage.getDashboard();
+        if (cached?.data) {
+          setDashboard(cached.data);
+          setLastSynchronized(cached.lastSynchronized);
+        } else {
+          setError(dashRes.reason?.message || 'Unable to load dashboard data.');
+        }
       }
 
       if (notifRes.status === 'fulfilled' && notifRes.value?.data) {
         setUnreadNotifications(notifRes.value.data.unreadCount || 0);
       }
     } catch (err) {
-      setError(err.message || 'Unable to load dashboard data.');
+      console.log('[HomeScreen] Error fetching dashboard, loading cache:', err.message);
+      const cached = await offlineStorage.getDashboard();
+      if (cached?.data) {
+        setDashboard(cached.data);
+        setLastSynchronized(cached.lastSynchronized);
+      } else {
+        setError(err.message || 'Unable to load dashboard data.');
+      }
     } finally {
       setLoading(false);
     }
@@ -187,6 +208,13 @@ export const HomeScreen = ({ navigation }) => {
           )}
         </TouchableOpacity>
       </View>
+
+      {/* Offline Mode Indicator & Stale Balance Warning */}
+      <OfflineNotice
+        lastSynchronized={lastSynchronized}
+        isStaleBalanceWarning={true}
+        showBanner={isOffline}
+      />
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}

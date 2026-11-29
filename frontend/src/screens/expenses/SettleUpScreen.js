@@ -164,6 +164,9 @@ export const SettleUpScreen = ({ route, navigation }) => {
   };
 
   const handleSendReminder = async (tx, txKey) => {
+    // 9. Require an internet connection for sending payment reminders
+    if (!requireOnline('send payment reminders')) return;
+
     const fromUser = tx.from || {};
     const fromId = (fromUser._id || fromUser.id || '').toString();
     try {
@@ -228,9 +231,20 @@ export const SettleUpScreen = ({ route, navigation }) => {
       <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
       <Header
         title="Settle Up"
-        subtitle={plan?.groupName || 'Record external payments'}
+        subtitle={
+          isOffline || isFromCache
+            ? 'Offline Mode (Read-Only)'
+            : plan?.groupName || 'Record external payments'
+        }
         showBack
         onBack={() => navigation.goBack()}
+      />
+
+      {/* Offline Indicator & Stale Balance Warning */}
+      <OfflineNotice
+        lastSynchronized={lastSynchronized}
+        isStaleBalanceWarning={true}
+        showBanner={isOffline || isFromCache}
       />
 
       <ScrollView
@@ -258,6 +272,16 @@ export const SettleUpScreen = ({ route, navigation }) => {
             Remaining to settle:{' '}
             {formatCurrency(plan?.totalSettlementAmount || 0, currency)}
           </Text>
+
+          {(isOffline || isFromCache) && (
+            <View style={styles.unconfirmedBanner}>
+              <Text style={styles.unconfirmedBannerText}>
+                ⚠️ Cached Plan: These suggested payments are calculated from cached debts (synced{' '}
+                {lastSynchronized ? new Date(lastSynchronized).toLocaleTimeString() : 'offline'}).
+                Reconnect to confirm current server balances before settling.
+              </Text>
+            </View>
+          )}
         </View>
 
         {/* Suggested Payments Section */}
@@ -432,6 +456,18 @@ const styles = StyleSheet.create({
     color: colors.secondarySoft,
     fontWeight: '700',
     letterSpacing: 0.8,
+  },
+  unconfirmedBanner: {
+    marginTop: moderateScale(12),
+    paddingTop: moderateScale(10),
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.2)',
+  },
+  unconfirmedBannerText: {
+    ...typography.caption,
+    color: '#FEF3C7',
+    fontSize: moderateScale(11),
+    lineHeight: moderateScale(15),
   },
   heroTitle: {
     ...typography.h2,
