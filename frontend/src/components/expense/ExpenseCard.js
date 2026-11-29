@@ -10,18 +10,65 @@ import spacing from '../../theme/spacing';
 import typography from '../../theme/typography';
 import { moderateScale } from '../../utils/responsive';
 import { formatCurrency } from '../../utils/currencyFormatter';
+import { formatDate } from '../../utils/dateFormatter';
+
+const CATEGORY_ICONS = {
+  food: '🍔',
+  transport: '🚗',
+  entertainment: '🎬',
+  utilities: '⚡',
+  groceries: '🛒',
+  rent: '🏠',
+  travel: '✈️',
+  other: '🧾',
+};
 
 /**
  * Reusable Fintech ExpenseCard
- * Displays category icon in a soft lavender badge, expense title,
- * group tag, date, who paid, and a clear "you lent" vs "you owe" badge.
+ * Supports both MongoDB Expense documents (description, paidBy._id, splits, date)
+ * and dummy expense objects (title, userImpact).
  */
-export const ExpenseCard = ({ expense, onPress, style }) => {
+export const ExpenseCard = ({ expense, currentUserId, onPress, style }) => {
   if (!expense) return null;
 
-  const isLent = expense.userImpact?.type === 'lent';
-  const isOwe = expense.userImpact?.type === 'owe';
-  const impactAmount = expense.userImpact?.amount || 0;
+  const title = expense.title || expense.description || 'Expense';
+  const categoryIcon =
+    expense.categoryIcon ||
+    CATEGORY_ICONS[(expense.category || 'other').toLowerCase()] ||
+    '🧾';
+  const formattedDate =
+    typeof expense.date === 'string' && expense.date.includes('T')
+      ? formatDate(expense.date)
+      : expense.date || '';
+
+  // Compute user impact either from precomputed userImpact or live splits
+  let impactType = expense.userImpact?.type;
+  let impactAmount = expense.userImpact?.amount || 0;
+  let isPaidByMe = expense.paidBy?.isCurrentUser;
+
+  if (!impactType && currentUserId) {
+    const paidById = expense.paidBy?._id || expense.paidBy?.id || expense.paidBy;
+    isPaidByMe = paidById?.toString() === currentUserId.toString();
+
+    const mySplit = (expense.splits || []).find((s) => {
+      const splitUid = s.user?._id || s.user?.id || s.user;
+      return splitUid?.toString() === currentUserId.toString();
+    });
+
+    if (isPaidByMe) {
+      impactType = 'lent';
+      impactAmount = Math.max(0, (expense.amount || 0) - (mySplit?.amount || 0));
+    } else if (mySplit && mySplit.amount > 0) {
+      impactType = 'owe';
+      impactAmount = mySplit.amount;
+    } else {
+      impactType = 'none';
+      impactAmount = 0;
+    }
+  }
+
+  const isLent = impactType === 'lent';
+  const isOwe = impactType === 'owe';
 
   return (
     <TouchableOpacity
@@ -32,31 +79,31 @@ export const ExpenseCard = ({ expense, onPress, style }) => {
       <View style={styles.leftContainer}>
         {/* Soft Lavender Category Badge */}
         <View style={styles.categoryBadge}>
-          <Text style={styles.categoryIcon}>
-            {expense.categoryIcon || '🧾'}
-          </Text>
+          <Text style={styles.categoryIcon}>{categoryIcon}</Text>
         </View>
 
         {/* Expense Info */}
         <View style={styles.infoContainer}>
           <Text style={styles.title} numberOfLines={1}>
-            {expense.title}
+            {title}
           </Text>
 
           <View style={styles.metaRow}>
             {expense.groupName ? (
-              <View style={styles.groupPill}>
-                <Text style={styles.groupText} numberOfLines={1}>
-                  {expense.groupName}
-                </Text>
-              </View>
+              <>
+                <View style={styles.groupPill}>
+                  <Text style={styles.groupText} numberOfLines={1}>
+                    {expense.groupName}
+                  </Text>
+                </View>
+                <Text style={styles.metaDot}>•</Text>
+              </>
             ) : null}
-            <Text style={styles.metaDot}>•</Text>
-            <Text style={styles.dateText}>{expense.date}</Text>
+            <Text style={styles.dateText}>{formattedDate}</Text>
           </View>
 
           <Text style={styles.payerText} numberOfLines={1}>
-            {expense.paidBy?.isCurrentUser
+            {isPaidByMe
               ? `You paid ${formatCurrency(expense.amount, expense.currency)}`
               : `${expense.paidBy?.name || 'Someone'} paid ${formatCurrency(
                   expense.amount,
@@ -84,7 +131,7 @@ export const ExpenseCard = ({ expense, onPress, style }) => {
           </View>
         ) : (
           <View style={[styles.impactPill, styles.neutralPill]}>
-            <Text style={styles.neutralLabel}>settled</Text>
+            <Text style={styles.neutralLabel}>total</Text>
             <Text style={styles.neutralAmount}>
               {formatCurrency(expense.amount, expense.currency)}
             </Text>

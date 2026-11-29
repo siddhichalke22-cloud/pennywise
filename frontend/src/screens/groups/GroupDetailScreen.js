@@ -1,43 +1,115 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  FlatList,
+  ScrollView,
+  RefreshControl,
   StatusBar,
 } from 'react-native';
 import Header from '../../components/common/Header';
 import CustomButton from '../../components/common/CustomButton';
-import ExpenseCard from '../../components/expense/ExpenseCard';
+import LoadingIndicator from '../../components/common/LoadingIndicator';
 import EmptyState from '../../components/common/EmptyState';
+import GroupInfoCard from '../../components/group/GroupInfoCard';
+import MemberBalanceItem from '../../components/group/MemberBalanceItem';
+import ExpenseCard from '../../components/expense/ExpenseCard';
+import { groupApi } from '../../services/api/groupApi';
+import { useAuth } from '../../hooks/useAuth';
 import colors from '../../theme/colors';
 import spacing from '../../theme/spacing';
 import typography from '../../theme/typography';
 import { moderateScale } from '../../utils/responsive';
-import { dummyGroups, dummyExpenses } from '../../data/dummyData';
 
 export const GroupDetailScreen = ({ route, navigation }) => {
   const { groupId, groupName } = route.params;
+  const { user } = useAuth();
+  const currentUserId = user?.id || user?._id;
 
-  const currentGroup =
-    dummyGroups.find((g) => g.id === groupId) || {
-      id: groupId,
-      name: groupName || 'Group',
-      membersCount: 4,
-      emoji: '👥',
-      category: 'Trip',
-    };
+  const [group, setGroup] = useState(null);
+  const [totalExpenses, setTotalExpenses] = useState(0);
+  const [memberBalances, setMemberBalances] = useState([]);
+  const [recentExpenses, setRecentExpenses] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState(null);
 
-  const groupExpenses = dummyExpenses.filter(
-    (e) => e.groupId === groupId || !groupId
-  );
+  const fetchGroupDetails = useCallback(async () => {
+    try {
+      setError(null);
+      const res = await groupApi.getGroupById(groupId);
+      const data = res.data;
+
+      if (data?.group) {
+        setGroup(data.group);
+        setTotalExpenses(data.totalExpenses || 0);
+        setMemberBalances(data.memberBalances || []);
+        setRecentExpenses(data.recentExpenses || []);
+      } else {
+        setGroup(data);
+      }
+    } catch (err) {
+      setError(err.message || 'Unable to load group details.');
+    } finally {
+      setLoading(false);
+    }
+  }, [groupId]);
+
+  useEffect(() => {
+    fetchGroupDetails();
+  }, [fetchGroupDetails]);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await fetchGroupDetails();
+    setRefreshing(false);
+  }, [fetchGroupDetails]);
+
+  if (loading) {
+    return (
+      <View style={styles.container}>
+        <Header
+          title={groupName || 'Group Details'}
+          showBack
+          onBack={() => navigation.goBack()}
+        />
+        <LoadingIndicator fullScreen text="Loading group details..." />
+      </View>
+    );
+  }
+
+  if (error) {
+    return (
+      <View style={styles.container}>
+        <Header
+          title={groupName || 'Group Details'}
+          showBack
+          onBack={() => navigation.goBack()}
+        />
+        <View style={styles.errorContainer}>
+          <EmptyState
+            icon="🔒"
+            title="Unable to Open Group"
+            description={error}
+            actionTitle="Retry"
+            onAction={() => {
+              setLoading(true);
+              fetchGroupDetails();
+            }}
+          />
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
       <Header
-        title={currentGroup.name}
-        subtitle={`${currentGroup.membersCount || 4} members • ${currentGroup.category}`}
+        title={group?.name || groupName || 'Group'}
+        subtitle={`${memberBalances.length} ${
+          memberBalances.length === 1 ? 'member' : 'members'
+        }`}
         showBack
         onBack={() => navigation.goBack()}
         rightAction={
@@ -45,47 +117,98 @@ export const GroupDetailScreen = ({ route, navigation }) => {
             title="+ Add Bill"
             size="sm"
             variant="primary"
-            onPress={() => navigation.navigate('AddExpense', { groupId: currentGroup.id })}
+            onPress={() => navigation.navigate('AddExpense', { groupId })}
           />
         }
       />
 
-      {/* Settle Up Action Banner */}
-      <View style={styles.actionsBar}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        }
+      >
+        {/* 1. Group Info, Description, Total Expenses & Copyable Join Code */}
+        <GroupInfoCard group={group} totalExpenses={totalExpenses} />
+
+        {/* Quick Settle Up Action */}
         <CustomButton
-          title="⇄ Settle Up Group Debts"
+          title="⇄ Settle Up Group Balances"
           variant="secondary"
           size="md"
           fullWidth
-          onPress={() => navigation.navigate('SettleUp', { groupId: currentGroup.id })}
+          onPress={() => navigation.navigate('SettleUp', { groupId })}
+          style={styles.settleBtn}
         />
-      </View>
 
-      <FlatList
-        data={groupExpenses.length > 0 ? groupExpenses : dummyExpenses}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.listContent}
-        showsVerticalScrollIndicator={false}
-        renderItem={({ item }) => (
-          <ExpenseCard
-            expense={item}
-            onPress={() =>
-              navigation.navigate('ExpenseDetail', { expenseId: item.id })
-            }
+        {/* 2. Group Members & Individual Balances */}
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>
+            Members & Balances ({memberBalances.length})
+          </Text>
+        </View>
+
+        {memberBalances.length === 0 ? (
+          <EmptyState
+            icon="👥"
+            title="No members found"
+            description="Invite friends using the group join code above."
           />
+        ) : (
+          memberBalances.map((item) => {
+            const memberUser = item.user || {};
+            const uid = memberUser._id || memberUser.id;
+            return (
+              <MemberBalanceItem
+                key={uid}
+                member={memberUser}
+                role={item.role}
+                netBalance={item.netBalance}
+                currency={group?.currency || 'USD'}
+                isCurrentUser={
+                  currentUserId && uid?.toString() === currentUserId.toString()
+                }
+              />
+            );
+          })
         )}
-        ListEmptyComponent={
+
+        {/* 3. Recent Expense Activity */}
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>
+            Recent Expense Activity ({recentExpenses.length})
+          </Text>
+        </View>
+
+        {recentExpenses.length === 0 ? (
           <EmptyState
             icon="🧾"
-            title="No expenses logged yet"
-            description="Start splitting expenses in this group by tapping the Add Bill button."
-            actionTitle="+ Add First Bill"
-            onAction={() =>
-              navigation.navigate('AddExpense', { groupId: currentGroup.id })
-            }
+            title="No expenses yet"
+            description="Start splitting expenses in this group by tapping Add Bill."
+            actionTitle="+ Add First Expense"
+            onAction={() => navigation.navigate('AddExpense', { groupId })}
           />
-        }
-      />
+        ) : (
+          recentExpenses.map((expense) => (
+            <ExpenseCard
+              key={expense._id || expense.id}
+              expense={expense}
+              currentUserId={currentUserId}
+              onPress={() =>
+                navigation.navigate('ExpenseDetail', {
+                  expenseId: expense._id || expense.id,
+                })
+              }
+            />
+          ))
+        )}
+      </ScrollView>
     </View>
   );
 };
@@ -95,15 +218,26 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
-  actionsBar: {
-    paddingHorizontal: moderateScale(16),
-    paddingVertical: moderateScale(10),
-    backgroundColor: colors.white,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.borderLight,
-  },
-  listContent: {
+  errorContainer: {
+    flex: 1,
     padding: moderateScale(16),
+    justifyContent: 'center',
+  },
+  scrollContent: {
+    padding: moderateScale(16),
+    paddingBottom: moderateScale(40),
+  },
+  settleBtn: {
+    marginBottom: moderateScale(18),
+  },
+  sectionHeader: {
+    marginTop: moderateScale(8),
+    marginBottom: moderateScale(10),
+  },
+  sectionTitle: {
+    ...typography.h3,
+    color: colors.text,
+    fontSize: moderateScale(17),
   },
 });
 
