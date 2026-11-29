@@ -8,6 +8,7 @@ const {
   validateJoinCode,
   joinGroupByCode,
 } = require('../controllers/groupController');
+const { createExpense } = require('../controllers/expenseController');
 const { protect } = require('../middleware/authMiddleware');
 const validate = require('../middleware/validate');
 
@@ -64,5 +65,27 @@ router.route('/:id/members')
     validate,
     addMember
   );
+
+// POST /api/groups/:groupId/expenses - Add shared expense inside a group
+router.post(
+  '/:groupId/expenses',
+  [
+    body('title')
+      .trim()
+      .notEmpty()
+      .withMessage('Expense title is required')
+      .isLength({ max: 100 })
+      .withMessage('Title cannot exceed 100 characters'),
+    body('amount')
+      .isFloat({ gt: 0 })
+      .withMessage('Total amount must be greater than 0'),
+    body('splitType')
+      .optional()
+      .isIn(['EQUAL', 'UNEQUAL', 'EXACT', 'PERCENTAGE'])
+      .withMessage('Invalid split type'),
+  ],
+  validate,
+  createExpense
+);
 
 module.exports = router;

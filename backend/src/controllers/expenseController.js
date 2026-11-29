@@ -1,37 +1,148 @@
 const Expense = require('../models/Expense');
 const Group = require('../models/Group');
-const { calculateSplits } = require('../services/splitCalculationService');
+const { SPLIT_TYPES } = require('../utils/constants');
+const { calculateSplits, toCents, fromCents } = require('../services/splitCalculationService');
 const { sendResponse } = require('../utils/apiResponse');
 
 /**
- * Add a new expense
- * POST /api/expenses
+ * Add a new expense inside a group
+ * POST /api/groups/:groupId/expenses (and POST /api/expenses)
+ * Protected - Group Members Only
  */
 const createExpense = async (req, res, next) => {
   try {
-    const { description, amount, currency, groupId, category, splitType, customSplits, paidBy } = req.body;
+    const groupId = req.params.groupId || req.body.groupId;
+    const {
+      title,
+      description,
+      amount,
+      currency,
+      category,
+      splitType = SPLIT_TYPES.EQUAL,
+      paidBy,
+      participants,
+      splits: customSplitsInput,
+      customSplits,
+      date,
+    } = req.body;
+
+    const expenseTitle = (title || description || '').trim();
+    if (!expenseTitle) {
+      return sendResponse(res, 400, false, 'Expense title is required');
+    }
+
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      return sendResponse(res, 400, false, 'Total expense amount must be greater than 0');
+    }
+    const roundedAmount = fromCents(toCents(numericAmount));
 
     const group = await Group.findById(groupId);
     if (!group) {
       return sendResponse(res, 404, false, 'Group not found');
     }
 
-    const memberIds = group.members.map((m) => m.user.toString());
-    const splits = calculateSplits(amount, memberIds, splitType, customSplits);
+    const groupMemberIds = group.members.map((m) => m.user.toString());
+
+    // 1. Ensure authenticated user is a member of this group
+    if (!groupMemberIds.includes(req.user._id.toString())) {
+      return sendResponse(
+        res,
+        403,
+        false,
+        'Access denied. Only group members can add expenses.'
+      );
+    }
+
+    // 2. Ensure payer belongs to the group
+    const payerId = (paidBy || req.user._id).toString();
+    if (!groupMemberIds.includes(payerId)) {
+      return sendResponse(
+        res,
+        400,
+        false,
+        'The selected payer must be a member of this group'
+      );
+    }
+
+    // 3. Determine and validate participants belong to the group
+    const rawSplits = customSplitsInput || customSplits || [];
+    let selectedParticipantIds;
+
+    if (Array.isArray(participants) && participants.length > 0) {
+      selectedParticipantIds = [...new Set(participants.map((p) => p.toString()))];
+    } else if (splitType !== SPLIT_TYPES.EQUAL && rawSplits.length > 0) {
+      selectedParticipantIds = [...new Set(rawSplits.map((s) => s.user.toString()))];
+    } else {
+      selectedParticipantIds = groupMemberIds;
+    }
+
+    if (selectedParticipantIds.length === 0) {
+      return sendResponse(res, 400, false, 'At least one participant must be selected');
+    }
+
+    const invalidParticipants = selectedParticipantIds.filter(
+      (id) => !groupMemberIds.includes(id)
+    );
+    if (invalidParticipants.length > 0) {
+      return sendResponse(
+        res,
+        400,
+        false,
+        'All selected participants must belong to the group'
+      );
+    }
+
+    // Also validate any user IDs inside customSplits belong to group
+    if (rawSplits.length > 0) {
+      const invalidSplitUsers = rawSplits.filter(
+        (s) => !groupMemberIds.includes(s.user.toString())
+      );
+      if (invalidSplitUsers.length > 0) {
+        return sendResponse(
+          res,
+          400,
+          false,
+          'All split entries must belong to group members'
+        );
+      }
+    }
+
+    // 4. Calculate & validate splits in integer cents
+    const calculatedSplits = calculateSplits(
+      roundedAmount,
+      selectedParticipantIds,
+      splitType,
+      rawSplits
+    );
 
     const expense = await Expense.create({
-      description,
-      amount,
-      currency: currency || group.currency,
       group: groupId,
-      paidBy: paidBy || req.user._id,
-      category,
+      title: expenseTitle,
+      description: title && description ? description.trim() : '',
+      amount: roundedAmount,
+      currency: currency || group.currency || 'USD',
+      paidBy: payerId,
+      participants: selectedParticipantIds,
+      category: category || 'other',
       splitType,
-      splits,
+      splits: calculatedSplits,
+      createdBy: req.user._id,
+      date: date ? new Date(date) : new Date(),
     });
 
-    return sendResponse(res, 201, true, 'Expense created successfully', expense);
+    await expense.populate([
+      { path: 'paidBy', select: 'name email avatar' },
+      { path: 'participants', select: 'name email avatar' },
+      { path: 'splits.user', select: 'name email avatar' },
+      { path: 'createdBy', select: 'name email' },
+    ]);
+
+    return sendResponse(res, 201, true, 'Expense added successfully', expense);
   } catch (error) {
+    if (error.statusCode) {
+      return sendResponse(res, error.statusCode, false, error.message);
+    }
     next(error);
   }
 };
