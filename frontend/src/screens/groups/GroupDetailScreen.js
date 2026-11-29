@@ -57,7 +57,11 @@ export const GroupDetailScreen = ({ route, navigation }) => {
 
   useEffect(() => {
     fetchGroupDetails();
-  }, [fetchGroupDetails]);
+    const unsubscribe = navigation.addListener('focus', () => {
+      fetchGroupDetails();
+    });
+    return unsubscribe;
+  }, [fetchGroupDetails, navigation]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
