@@ -4,6 +4,7 @@ export const groupApi = {
   getGroups: () => apiClient.get('/groups'),
   getGroupById: (id) => apiClient.get(`/groups/${id}`),
   getGroupBalances: (groupId) => apiClient.get(`/groups/${groupId}/balances`),
+  getGroupSettlements: (groupId) => apiClient.get(`/groups/${groupId}/settlements`),
   createGroup: (data) => apiClient.post('/groups', data),
   addMember: (groupId, userId) => apiClient.post(`/groups/${groupId}/members`, { userId }),
   validateJoinCode: (joinCode) =>

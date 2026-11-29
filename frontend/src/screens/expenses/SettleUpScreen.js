@@ -1,69 +1,205 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, Alert, StatusBar, ScrollView } from 'react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  StatusBar,
+  ScrollView,
+  RefreshControl,
+} from 'react-native';
 import Header from '../../components/common/Header';
-import CustomButton from '../../components/common/CustomButton';
 import Avatar from '../../components/common/Avatar';
+import LoadingIndicator from '../../components/common/LoadingIndicator';
+import EmptyState from '../../components/common/EmptyState';
+import { groupApi } from '../../services/api/groupApi';
+import { useAuth } from '../../hooks/useAuth';
+import { formatCurrency } from '../../utils/currencyFormatter';
 import colors from '../../theme/colors';
 import spacing from '../../theme/spacing';
 import typography from '../../theme/typography';
 import { moderateScale } from '../../utils/responsive';
 
-export const SettleUpScreen = ({ navigation }) => {
-  const [selectedUser, setSelectedUser] = useState('Sarah Jenkins');
-  const [settled, setSettled] = useState(false);
+/**
+ * SettleUpScreen
+ * Fetches the authoritative simplified settlement plan from GET /api/groups/:groupId/settlements
+ * and displays who should pay whom and how much.
+ */
+export const SettleUpScreen = ({ route, navigation }) => {
+  const { groupId } = route.params;
+  const { user } = useAuth();
+  const currentUserId = (user?.id || user?._id || '').toString();
 
-  const handleSettle = () => {
-    Alert.alert(
-      'Payment Recorded',
-      `You successfully recorded a settlement of $45.00 with ${selectedUser}.`,
-      [{ text: 'Great!', onPress: () => navigation.goBack() }]
+  const [plan, setPlan] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState(null);
+
+  const fetchSettlementPlan = useCallback(async () => {
+    try {
+      setError(null);
+      const res = await groupApi.getGroupSettlements(groupId);
+      setPlan(res.data);
+    } catch (err) {
+      setError(err.message || 'Unable to load settlement plan.');
+    } finally {
+      setLoading(false);
+    }
+  }, [groupId]);
+
+  useEffect(() => {
+    fetchSettlementPlan();
+  }, [fetchSettlementPlan]);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await fetchSettlementPlan();
+    setRefreshing(false);
+  }, [fetchSettlementPlan]);
+
+  if (loading) {
+    return (
+      <View style={styles.container}>
+        <Header title="Simplified Settlements" showBack onBack={() => navigation.goBack()} />
+        <LoadingIndicator fullScreen text="Calculating optimal settlement plan..." />
+      </View>
     );
-  };
+  }
+
+  if (error) {
+    return (
+      <View style={styles.container}>
+        <Header title="Simplified Settlements" showBack onBack={() => navigation.goBack()} />
+        <View style={styles.centerBox}>
+          <EmptyState
+            icon="🔒"
+            title="Unable to Load Settlements"
+            description={error}
+            actionTitle="Retry"
+            onAction={() => {
+              setLoading(true);
+              fetchSettlementPlan();
+            }}
+          />
+        </View>
+      </View>
+    );
+  }
+
+  const settlements = plan?.settlements || [];
+  const currency = plan?.currency || 'USD';
 
   return (
     <View style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
       <Header
-        title="Settle Up"
-        subtitle="Record debt payments"
+        title="Simplified Settlements"
+        subtitle={plan?.groupName || 'Minimum payments needed'}
         showBack
         onBack={() => navigation.goBack()}
       />
 
-      <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.card}>
-          <Text style={styles.title}>Who are you settling with?</Text>
-
-          <View style={styles.settleRow}>
-            <View style={styles.userBox}>
-              <Avatar name="Alex Rivera" size={moderateScale(56)} />
-              <Text style={styles.userName}>You</Text>
-            </View>
-
-            <View style={styles.arrowCircle}>
-              <Text style={styles.arrowEmoji}>➔</Text>
-            </View>
-
-            <View style={styles.userBox}>
-              <Avatar name={selectedUser} size={moderateScale(56)} />
-              <Text style={styles.userName}>{selectedUser}</Text>
-            </View>
-          </View>
-
-          <View style={styles.amountPill}>
-            <Text style={styles.amountLabel}>Total to Settle</Text>
-            <Text style={styles.amountValue}>$45.00</Text>
-          </View>
-
-          <CustomButton
-            title={`Record Payment to ${selectedUser.split(' ')[0]}`}
-            size="lg"
-            variant="primary"
-            fullWidth
-            onPress={handleSettle}
-            style={styles.settleBtn}
+      <ScrollView
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
           />
+        }
+      >
+        {/* Summary Hero Card */}
+        <View style={styles.heroCard}>
+          <Text style={styles.heroBadge}>⚡ DEBT SIMPLIFIER</Text>
+          <Text style={styles.heroTitle}>
+            {settlements.length === 0
+              ? 'All Balances Settled'
+              : `${settlements.length} ${
+                  settlements.length === 1 ? 'Payment' : 'Payments'
+                } Needed`}
+          </Text>
+          <Text style={styles.heroSubtitle}>
+            Total transfer volume:{' '}
+            {formatCurrency(plan?.totalSettlementAmount || 0, currency)}
+          </Text>
         </View>
+
+        {settlements.length === 0 ? (
+          <EmptyState
+            icon="🎉"
+            title="Everyone is settled up!"
+            description="No payments are required right now in this group."
+            actionTitle="Back to Group"
+            onAction={() => navigation.goBack()}
+          />
+        ) : (
+          <View>
+            <Text style={styles.sectionTitle}>Suggested Settlement Plan</Text>
+
+            {settlements.map((tx, idx) => {
+              const fromUser = tx.from || {};
+              const toUser = tx.to || {};
+              const fromId = (fromUser._id || fromUser.id || '').toString();
+              const toId = (toUser._id || toUser.id || '').toString();
+              const isFromMe = fromId === currentUserId;
+              const isToMe = toId === currentUserId;
+
+              return (
+                <View key={`${fromId}_${toId}_${idx}`} style={styles.txCard}>
+                  <View style={styles.participantsRow}>
+                    <View style={styles.userCol}>
+                      <Avatar
+                        name={fromUser.name || 'Payer'}
+                        uri={fromUser.avatar}
+                        size={moderateScale(44)}
+                      />
+                      <Text style={styles.userName} numberOfLines={1}>
+                        {isFromMe ? 'You' : fromUser.name?.split(' ')[0] || 'Member'}
+                      </Text>
+                      <Text style={styles.roleTag}>Pays</Text>
+                    </View>
+
+                    <View style={styles.centerArrowCol}>
+                      <View style={styles.amountPill}>
+                        <Text style={styles.amountText}>
+                          {formatCurrency(tx.amount, currency)}
+                        </Text>
+                      </View>
+                      <Text style={styles.arrowText}>──────➔</Text>
+                    </View>
+
+                    <View style={styles.userCol}>
+                      <Avatar
+                        name={toUser.name || 'Recipient'}
+                        uri={toUser.avatar}
+                        size={moderateScale(44)}
+                      />
+                      <Text style={styles.userName} numberOfLines={1}>
+                        {isToMe ? 'You' : toUser.name?.split(' ')[0] || 'Member'}
+                      </Text>
+                      <Text style={styles.roleTag}>Receives</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.divider} />
+                  <Text style={styles.summaryLine}>
+                    <Text style={styles.bold}>
+                      {isFromMe ? 'You' : fromUser.name}
+                    </Text>{' '}
+                    {isFromMe ? 'pay' : 'pays'}{' '}
+                    <Text style={styles.bold}>
+                      {isToMe ? 'You' : toUser.name}
+                    </Text>{' '}
+                    <Text style={styles.boldAmount}>
+                      {formatCurrency(tx.amount, currency)}
+                    </Text>
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        )}
       </ScrollView>
     </View>
   );
@@ -74,68 +210,113 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
+  centerBox: {
+    flex: 1,
+    padding: moderateScale(16),
+    justifyContent: 'center',
+  },
   content: {
     padding: moderateScale(16),
+    paddingBottom: moderateScale(40),
   },
-  card: {
-    backgroundColor: colors.white,
+  heroCard: {
+    backgroundColor: colors.primaryDark,
     borderRadius: spacing.borderRadius.xl,
-    padding: moderateScale(22),
+    padding: moderateScale(20),
+    marginBottom: moderateScale(18),
+    ...spacing.shadows.purpleGlow,
+  },
+  heroBadge: {
+    ...typography.caption,
+    color: colors.secondarySoft,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+  },
+  heroTitle: {
+    ...typography.h2,
+    color: colors.white,
+    marginTop: moderateScale(6),
+  },
+  heroSubtitle: {
+    ...typography.bodySmall,
+    color: colors.secondarySoft,
+    marginTop: moderateScale(4),
+  },
+  sectionTitle: {
+    ...typography.h3,
+    color: colors.text,
+    fontSize: moderateScale(17),
+    marginBottom: moderateScale(10),
+  },
+  txCard: {
+    backgroundColor: colors.white,
+    borderRadius: spacing.borderRadius.lg,
+    padding: moderateScale(16),
+    marginBottom: moderateScale(12),
     borderWidth: 1,
     borderColor: colors.borderLight,
     ...spacing.shadows.subtle,
   },
-  title: {
-    ...typography.h3,
-    color: colors.text,
-    textAlign: 'center',
-    marginBottom: moderateScale(20),
-  },
-  settleRow: {
+  participantsRow: {
     flexDirection: 'row',
-    justifyContent: 'space-around',
     alignItems: 'center',
-    marginBottom: moderateScale(24),
+    justifyContent: 'space-between',
   },
-  userBox: {
+  userCol: {
     alignItems: 'center',
+    width: moderateScale(84),
   },
   userName: {
     ...typography.bodyBold,
     color: colors.text,
-    marginTop: moderateScale(8),
+    marginTop: moderateScale(6),
   },
-  arrowCircle: {
-    width: moderateScale(42),
-    height: moderateScale(42),
-    borderRadius: moderateScale(21),
-    backgroundColor: colors.secondarySubtle,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  arrowEmoji: {
-    fontSize: moderateScale(18),
-    color: colors.primary,
-  },
-  amountPill: {
-    backgroundColor: colors.background,
-    borderRadius: spacing.borderRadius.lg,
-    padding: moderateScale(16),
-    alignItems: 'center',
-    marginBottom: moderateScale(20),
-  },
-  amountLabel: {
+  roleTag: {
     ...typography.caption,
     color: colors.textSecondary,
-    textTransform: 'uppercase',
+    fontSize: moderateScale(10),
   },
-  amountValue: {
-    ...typography.displayBalance,
+  centerArrowCol: {
+    flex: 1,
+    alignItems: 'center',
+    paddingHorizontal: moderateScale(6),
+  },
+  amountPill: {
+    backgroundColor: colors.secondarySubtle,
+    borderRadius: spacing.borderRadius.full,
+    paddingHorizontal: moderateScale(12),
+    paddingVertical: moderateScale(5),
+    borderWidth: 1,
+    borderColor: colors.borderPurple,
+    marginBottom: moderateScale(4),
+  },
+  amountText: {
+    ...typography.h4,
     color: colors.primaryDark,
-    marginTop: moderateScale(4),
+    fontWeight: '800',
   },
-  settleBtn: {
-    marginTop: moderateScale(8),
+  arrowText: {
+    color: colors.primaryLight,
+    fontSize: moderateScale(13),
+    fontWeight: '700',
+  },
+  divider: {
+    height: 1,
+    backgroundColor: colors.borderLight,
+    marginVertical: moderateScale(12),
+  },
+  summaryLine: {
+    ...typography.bodySmall,
+    color: colors.textSecondary,
+    textAlign: 'center',
+  },
+  bold: {
+    color: colors.text,
+    fontWeight: '700',
+  },
+  boldAmount: {
+    color: colors.primaryDark,
+    fontWeight: '800',
   },
 });
 
