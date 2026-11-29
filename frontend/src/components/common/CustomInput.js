@@ -111,7 +111,6 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     paddingHorizontal: moderateScale(14),
     minHeight: moderateScale(50),
-    transition: 'all 0.2s ease',
   },
   focusedInputWrapper: {
     borderColor: colors.primary,
@@ -133,7 +132,7 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    height: '100%',
+    minHeight: moderateScale(48),
     color: colors.text,
     fontSize: moderateScale(15),
     fontWeight: '500',
