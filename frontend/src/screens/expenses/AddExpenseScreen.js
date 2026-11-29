@@ -29,17 +29,24 @@ import spacing from '../../theme/spacing';
 import typography from '../../theme/typography';
 import { moderateScale } from '../../utils/responsive';
 
+const formatLocalYYYYMMDD = (d) => {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
 const getFormattedDate = (offsetDays = 0) => {
   const d = new Date();
   d.setDate(d.getDate() + offsetDays);
-  return d.toISOString().split('T')[0];
+  return formatLocalYYYYMMDD(d);
 };
 
 const toISODateString = (dateInput) => {
   if (!dateInput) return getFormattedDate(0);
   const d = new Date(dateInput);
   if (Number.isNaN(d.getTime())) return getFormattedDate(0);
-  return d.toISOString().split('T')[0];
+  return formatLocalYYYYMMDD(d);
 };
 
 export const AddExpenseScreen = ({ route, navigation }) => {
