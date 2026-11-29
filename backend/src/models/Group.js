@@ -30,6 +30,10 @@ const groupMemberSchema = new mongoose.Schema(
       enum: ['admin', 'member'],
       default: 'member',
     },
+    netBalance: {
+      type: Number,
+      default: 0,
+    },
     joinedAt: {
       type: Date,
       default: Date.now,
@@ -62,6 +66,10 @@ const groupSchema = new mongoose.Schema(
       type: String,
       default: 'USD',
       uppercase: true,
+    },
+    totalExpenses: {
+      type: Number,
+      default: 0,
     },
     joinCode: {
       type: String,

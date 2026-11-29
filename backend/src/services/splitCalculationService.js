@@ -1,4 +1,7 @@
 const { SPLIT_TYPES } = require('../utils/constants');
+const Group = require('../models/Group');
+const Expense = require('../models/Expense');
+const Settlement = require('../models/Settlement');
 
 /**
  * Converts a dollar float to integer cents safely
@@ -156,9 +159,42 @@ const calculateGroupBalances = (expenses, settlements = []) => {
   return balances;
 };
 
+/**
+ * Recalculates total expenses and individual member balances directly from
+ * authoritative MongoDB Expense and Settlement documents, then syncs the Group document.
+ * Never trusts balance values sent by the client.
+ * @param {string|ObjectId} groupId
+ * @returns {Promise<{ totalExpenses: number, balances: Object }>}
+ */
+const recalculateGroupBalancesFromDB = async (groupId) => {
+  const [group, expenses, settlements] = await Promise.all([
+    Group.findById(groupId),
+    Expense.find({ group: groupId }).select('amount paidBy splits'),
+    Settlement.find({ group: groupId }).select('payer payee amount'),
+  ]);
+
+  if (!group) {
+    return { totalExpenses: 0, balances: {} };
+  }
+
+  const totalCents = expenses.reduce((sum, exp) => sum + toCents(exp.amount || 0), 0);
+  const totalExpenses = fromCents(totalCents);
+  const balances = calculateGroupBalances(expenses, settlements);
+
+  group.totalExpenses = totalExpenses;
+  group.members.forEach((member) => {
+    const uid = member.user.toString();
+    member.netBalance = balances[uid] !== undefined ? balances[uid] : 0;
+  });
+
+  await group.save();
+  return { totalExpenses, balances };
+};
+
 module.exports = {
   calculateSplits,
   calculateGroupBalances,
+  recalculateGroupBalancesFromDB,
   toCents,
   fromCents,
 };
