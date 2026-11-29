@@ -1,99 +1,227 @@
-import React from 'react';
-import { View, Text, StyleSheet, Alert, ScrollView, StatusBar } from 'react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  Alert,
+  ScrollView,
+  StatusBar,
+} from 'react-native';
 import Header from '../../components/common/Header';
 import CustomButton from '../../components/common/CustomButton';
+import Avatar from '../../components/common/Avatar';
+import LoadingIndicator from '../../components/common/LoadingIndicator';
+import EmptyState from '../../components/common/EmptyState';
+import { expenseApi } from '../../services/api/expenseApi';
+import { useAuth } from '../../hooks/useAuth';
 import colors from '../../theme/colors';
 import spacing from '../../theme/spacing';
 import typography from '../../theme/typography';
 import { moderateScale } from '../../utils/responsive';
 import { formatCurrency } from '../../utils/currencyFormatter';
-import { dummyExpenses } from '../../data/dummyData';
+import { formatDate } from '../../utils/dateFormatter';
+
+const CATEGORY_ICONS = {
+  food: '🍔',
+  transport: '🚗',
+  entertainment: '🎬',
+  utilities: '⚡',
+  groceries: '🛒',
+  rent: '🏠',
+  travel: '✈️',
+  other: '🧾',
+};
 
 export const ExpenseDetailScreen = ({ route, navigation }) => {
   const { expenseId } = route.params;
+  const { user } = useAuth();
+  const currentUserId = (user?.id || user?._id || '').toString();
 
-  const expense =
-    dummyExpenses.find((e) => e.id === expenseId) || dummyExpenses[0];
+  const [expense, setExpense] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState(null);
+
+  const fetchExpenseDetails = useCallback(async () => {
+    try {
+      setError(null);
+      const res = await expenseApi.getExpenseById(expenseId);
+      setExpense(res.data);
+    } catch (err) {
+      setError(err.message || 'Unable to load expense details.');
+    } finally {
+      setLoading(false);
+    }
+  }, [expenseId]);
+
+  useEffect(() => {
+    fetchExpenseDetails();
+  }, [fetchExpenseDetails]);
 
   const handleDelete = () => {
-    Alert.alert('Delete Expense', 'Are you sure you want to remove this expense?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => {
-          Alert.alert('Expense Deleted', 'The expense has been removed.');
-          navigation.goBack();
+    Alert.alert(
+      'Delete Expense',
+      'Are you sure you want to delete this expense? Group balances will be recalculated.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              setDeleting(true);
+              await expenseApi.deleteExpense(expenseId);
+              Alert.alert('Deleted', 'Expense removed successfully.');
+              navigation.goBack();
+            } catch (err) {
+              Alert.alert('Delete Failed', err.message || 'Could not delete expense.');
+            } finally {
+              setDeleting(false);
+            }
+          },
         },
-      },
-    ]);
+      ]
+    );
   };
+
+  if (loading) {
+    return (
+      <View style={styles.container}>
+        <Header title="Expense Details" showBack onBack={() => navigation.goBack()} />
+        <LoadingIndicator fullScreen text="Loading expense details..." />
+      </View>
+    );
+  }
+
+  if (error || !expense) {
+    return (
+      <View style={styles.container}>
+        <Header title="Expense Details" showBack onBack={() => navigation.goBack()} />
+        <View style={styles.centerBox}>
+          <EmptyState
+            icon="🔒"
+            title="Unable to Load Expense"
+            description={error || 'Expense could not be found.'}
+            actionTitle="Retry"
+            onAction={() => {
+              setLoading(true);
+              fetchExpenseDetails();
+            }}
+          />
+        </View>
+      </View>
+    );
+  }
+
+  const paidById = (expense.paidBy?._id || expense.paidBy?.id || '').toString();
+  const isPaidByMe = paidById === currentUserId;
+  const currency = expense.currency || expense.group?.currency || 'USD';
+  const categoryIcon =
+    CATEGORY_ICONS[(expense.category || 'other').toLowerCase()] || '🧾';
 
   return (
     <View style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
       <Header
         title="Expense Details"
+        subtitle={expense.group?.name || 'Shared Bill'}
         showBack
         onBack={() => navigation.goBack()}
       />
 
       <ScrollView contentContainerStyle={styles.content}>
-        {/* Main Card */}
+        {/* Hero Summary Card */}
         <View style={styles.heroCard}>
           <View style={styles.badgeRow}>
             <View style={styles.categoryBadge}>
-              <Text style={styles.categoryIcon}>{expense.categoryIcon || '🧾'}</Text>
+              <Text style={styles.categoryIcon}>{categoryIcon}</Text>
             </View>
-            <View style={styles.groupPill}>
-              <Text style={styles.groupText}>{expense.groupName}</Text>
-            </View>
+            {expense.group?.name ? (
+              <View style={styles.groupPill}>
+                <Text style={styles.groupText}>{expense.group.name}</Text>
+              </View>
+            ) : null}
           </View>
 
-          <Text style={styles.title}>{expense.title}</Text>
+          <Text style={styles.title}>{expense.title || expense.description}</Text>
+          {expense.description && expense.title ? (
+            <Text style={styles.descriptionText}>{expense.description}</Text>
+          ) : null}
+
           <Text style={styles.amount}>
-            {formatCurrency(expense.amount, expense.currency)}
+            {formatCurrency(expense.amount, currency)}
           </Text>
 
           <Text style={styles.meta}>
-            Paid by <Text style={styles.bold}>{expense.paidBy?.name || 'Someone'}</Text> • {expense.date}
+            Date: <Text style={styles.bold}>{formatDate(expense.date)}</Text>
+            {expense.createdBy?.name ? ` • Added by ${expense.createdBy.name}` : ''}
           </Text>
         </View>
 
-        {/* Split Breakdown */}
+        {/* Payer Highlight Card */}
+        <View style={styles.payerCard}>
+          <Text style={styles.sectionHeader}>PAID BY</Text>
+          <View style={styles.payerRow}>
+            <View style={styles.memberLeft}>
+              <Avatar
+                name={expense.paidBy?.name || 'Payer'}
+                uri={expense.paidBy?.avatar}
+                size={moderateScale(40)}
+              />
+              <View style={styles.memberInfo}>
+                <Text style={styles.memberName}>
+                  {expense.paidBy?.name || 'Member'}{' '}
+                  {isPaidByMe ? '(You)' : ''}
+                </Text>
+                <Text style={styles.memberEmail}>{expense.paidBy?.email}</Text>
+              </View>
+            </View>
+            <Text style={styles.paidTotalText}>
+              {formatCurrency(expense.amount, currency)}
+            </Text>
+          </View>
+        </View>
+
+        {/* Participants & Individual Shares Card */}
         <View style={styles.splitsCard}>
-          <Text style={styles.splitsTitle}>SPLIT ALLOCATION ({expense.splitType || 'EQUAL'})</Text>
+          <Text style={styles.sectionHeader}>
+            PARTICIPANTS & SHARES ({expense.splits?.length || 0} •{' '}
+            {expense.splitType || 'EQUAL'})
+          </Text>
 
-          <View style={styles.splitRow}>
-            <Text style={styles.memberName}>Alex Rivera (You)</Text>
-            <Text style={styles.splitAmount}>
-              {formatCurrency(expense.userImpact?.amount || 21.05, expense.currency)}
-            </Text>
-          </View>
-          <View style={styles.divider} />
+          {(expense.splits || []).map((split, idx) => {
+            const splitUser = split.user || {};
+            const uid = (splitUser._id || splitUser.id || '').toString();
+            const isMe = uid === currentUserId;
+            const isPayer = uid === paidById;
 
-          <View style={styles.splitRow}>
-            <Text style={styles.memberName}>Sarah Jenkins</Text>
-            <Text style={styles.splitAmount}>
-              {formatCurrency(expense.userImpact?.amount || 21.05, expense.currency)}
-            </Text>
-          </View>
-          <View style={styles.divider} />
+            return (
+              <View key={uid || idx}>
+                {idx > 0 ? <View style={styles.divider} /> : null}
+                <View style={styles.splitRow}>
+                  <View style={styles.memberLeft}>
+                    <Avatar
+                      name={splitUser.name || 'Member'}
+                      uri={splitUser.avatar}
+                      size={moderateScale(36)}
+                    />
+                    <View style={styles.memberInfo}>
+                      <Text style={styles.memberName}>
+                        {splitUser.name || 'Member'} {isMe ? '(You)' : ''}
+                      </Text>
+                      <Text style={styles.memberEmail}>
+                        {isPayer ? 'Paid the bill' : splitUser.email}
+                      </Text>
+                    </View>
+                  </View>
 
-          <View style={styles.splitRow}>
-            <Text style={styles.memberName}>Marcus Chen</Text>
-            <Text style={styles.splitAmount}>
-              {formatCurrency(expense.userImpact?.amount || 21.05, expense.currency)}
-            </Text>
-          </View>
-          <View style={styles.divider} />
-
-          <View style={styles.splitRow}>
-            <Text style={styles.memberName}>Maya Patel</Text>
-            <Text style={styles.splitAmount}>
-              {formatCurrency(expense.userImpact?.amount || 21.05, expense.currency)}
-            </Text>
-          </View>
+                  <Text style={styles.splitAmount}>
+                    {formatCurrency(split.amount, currency)}
+                  </Text>
+                </View>
+              </View>
+            );
+          })}
         </View>
 
         {/* Delete Action */}
@@ -102,6 +230,8 @@ export const ExpenseDetailScreen = ({ route, navigation }) => {
           variant="outline"
           size="lg"
           fullWidth
+          loading={deleting}
+          disabled={deleting}
           onPress={handleDelete}
           textStyle={{ color: colors.dangerDark }}
           style={styles.deleteBtn}
@@ -116,8 +246,14 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
+  centerBox: {
+    flex: 1,
+    padding: moderateScale(16),
+    justifyContent: 'center',
+  },
   content: {
     padding: moderateScale(16),
+    paddingBottom: moderateScale(40),
   },
   heroCard: {
     backgroundColor: colors.white,
@@ -160,18 +296,49 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: moderateScale(22),
   },
+  descriptionText: {
+    ...typography.body,
+    color: colors.textSecondary,
+    marginTop: moderateScale(4),
+  },
   amount: {
     ...typography.displayBalance,
     color: colors.primaryDark,
     marginVertical: moderateScale(6),
   },
   meta: {
-    ...typography.body,
+    ...typography.bodySmall,
     color: colors.textSecondary,
   },
   bold: {
     fontWeight: '700',
     color: colors.text,
+  },
+  payerCard: {
+    backgroundColor: colors.white,
+    borderRadius: spacing.borderRadius.lg,
+    padding: moderateScale(18),
+    marginTop: moderateScale(14),
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    ...spacing.shadows.subtle,
+  },
+  sectionHeader: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    marginBottom: moderateScale(12),
+  },
+  payerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  paidTotalText: {
+    ...typography.h4,
+    color: colors.successDark,
+    fontWeight: '700',
   },
   splitsCard: {
     backgroundColor: colors.white,
@@ -182,22 +349,29 @@ const styles = StyleSheet.create({
     borderColor: colors.borderLight,
     ...spacing.shadows.subtle,
   },
-  splitsTitle: {
-    ...typography.caption,
-    color: colors.textSecondary,
-    fontWeight: '700',
-    letterSpacing: 0.8,
-    marginBottom: moderateScale(12),
-  },
   splitRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: moderateScale(8),
+    paddingVertical: moderateScale(10),
+  },
+  memberLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    marginRight: moderateScale(10),
+  },
+  memberInfo: {
+    marginLeft: moderateScale(10),
+    flex: 1,
   },
   memberName: {
     ...typography.bodyBold,
     color: colors.text,
+  },
+  memberEmail: {
+    ...typography.caption,
+    color: colors.textSecondary,
   },
   splitAmount: {
     ...typography.bodyBold,

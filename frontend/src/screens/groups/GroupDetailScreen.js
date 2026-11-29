@@ -6,6 +6,7 @@ import {
   ScrollView,
   RefreshControl,
   StatusBar,
+  TouchableOpacity,
 } from 'react-native';
 import Header from '../../components/common/Header';
 import CustomButton from '../../components/common/CustomButton';
@@ -184,10 +185,21 @@ export const GroupDetailScreen = ({ route, navigation }) => {
         )}
 
         {/* 3. Recent Expense Activity */}
-        <View style={styles.sectionHeader}>
+        <View style={styles.sectionHeaderRow}>
           <Text style={styles.sectionTitle}>
             Recent Expense Activity ({recentExpenses.length})
           </Text>
+          <TouchableOpacity
+            onPress={() =>
+              navigation.navigate('ExpenseHistory', {
+                groupId,
+                groupName: group?.name || groupName,
+                members: memberBalances.map((m) => m.user).filter(Boolean),
+              })
+            }
+          >
+            <Text style={styles.seeAllText}>History & Filters →</Text>
+          </TouchableOpacity>
         </View>
 
         {recentExpenses.length === 0 ? (
@@ -237,6 +249,17 @@ const styles = StyleSheet.create({
   sectionHeader: {
     marginTop: moderateScale(8),
     marginBottom: moderateScale(10),
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: moderateScale(14),
+    marginBottom: moderateScale(10),
+  },
+  seeAllText: {
+    ...typography.bodySmallBold,
+    color: colors.primary,
   },
   sectionTitle: {
     ...typography.h3,
