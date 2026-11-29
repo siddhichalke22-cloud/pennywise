@@ -471,6 +471,26 @@ const styles = StyleSheet.create({
   bellIcon: {
     fontSize: moderateScale(18),
   },
+  notificationBadge: {
+    position: 'absolute',
+    top: -2,
+    right: -2,
+    backgroundColor: colors.danger || '#EF4444',
+    minWidth: moderateScale(18),
+    height: moderateScale(18),
+    borderRadius: moderateScale(9),
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: moderateScale(4),
+    borderWidth: 1.5,
+    borderColor: colors.white,
+  },
+  badgeText: {
+    color: colors.white,
+    fontSize: moderateScale(9),
+    fontWeight: '800',
+    textAlign: 'center',
+  },
   scrollContent: {
     paddingBottom: moderateScale(40),
   },

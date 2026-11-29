@@ -104,6 +104,15 @@ export const ActivityScreen = ({ navigation }) => {
       <Header
         title="Activity Feed"
         subtitle="Expenses & settlements across all groups"
+        rightAction={
+          <TouchableOpacity
+            onPress={() => navigation.navigate('Notifications')}
+            activeOpacity={0.7}
+            style={{ padding: 4 }}
+          >
+            <Text style={{ fontSize: 20 }}>🔔</Text>
+          </TouchableOpacity>
+        }
       />
 
       {loading && activities.length === 0 ? (

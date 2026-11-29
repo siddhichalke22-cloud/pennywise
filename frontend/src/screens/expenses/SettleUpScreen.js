@@ -14,6 +14,7 @@ import CustomButton from '../../components/common/CustomButton';
 import LoadingIndicator from '../../components/common/LoadingIndicator';
 import EmptyState from '../../components/common/EmptyState';
 import { groupApi } from '../../services/api/groupApi';
+import { notificationApi } from '../../services/api/notificationApi';
 import { useAuth } from '../../hooks/useAuth';
 import { formatCurrency } from '../../utils/currencyFormatter';
 import { formatDate } from '../../utils/dateFormatter';
@@ -38,6 +39,7 @@ export const SettleUpScreen = ({ route, navigation }) => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [settlingKey, setSettlingKey] = useState(null);
+  const [remindingKey, setRemindingKey] = useState(null);
   const [error, setError] = useState(null);
 
   const fetchSettlementData = useCallback(async () => {
@@ -124,6 +126,23 @@ export const SettleUpScreen = ({ route, navigation }) => {
         },
       ]
     );
+  };
+
+  const handleSendReminder = async (tx, txKey) => {
+    const fromUser = tx.from || {};
+    const fromId = (fromUser._id || fromUser.id || '').toString();
+    try {
+      setRemindingKey(txKey);
+      await notificationApi.sendPaymentReminder(groupId, fromId, tx.amount);
+      Alert.alert(
+        'Reminder Sent! ⏰',
+        `A payment reminder notification was sent to ${fromUser.name || 'member'}.`
+      );
+    } catch (err) {
+      Alert.alert('Reminder Failed', err.message || 'Could not send reminder.');
+    } finally {
+      setRemindingKey(null);
+    }
   };
 
   if (loading) {
@@ -286,6 +305,19 @@ export const SettleUpScreen = ({ route, navigation }) => {
                   onPress={() => handleMarkAsSettled(tx, txKey)}
                   style={styles.settleActionBtn}
                 />
+
+                {isToMe && (
+                  <CustomButton
+                    title="⏰ Send Reminder"
+                    variant="outline"
+                    size="sm"
+                    fullWidth
+                    loading={remindingKey === txKey}
+                    disabled={remindingKey !== null}
+                    onPress={() => handleSendReminder(tx, txKey)}
+                    style={{ marginTop: moderateScale(8) }}
+                  />
+                )}
               </View>
             );
           })
