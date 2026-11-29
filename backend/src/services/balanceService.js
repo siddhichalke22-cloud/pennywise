@@ -143,7 +143,64 @@ const getGroupBalancesFromDB = async (groupId) => {
   };
 };
 
+/**
+ * Pure aggregation helper computing a user's cross-group dashboard summary:
+ * - totalOwed: total amount others owe the user across groups
+ * - totalOwe: total amount the user owes across groups
+ * - netBalance: totalOwed - totalOwe
+ * - enrichedGroups: groups annotated with userNetBalance and userNetStatus
+ */
+const buildUserDashboardSummary = (userId, groups = [], expenses = [], settlements = []) => {
+  const uid = userId.toString();
+  let totalOwedCents = 0;
+  let totalOweCents = 0;
+
+  const enrichedGroups = groups.map((group) => {
+    const gid = (group._id || group.id).toString();
+    const groupExpenses = expenses.filter(
+      (e) => (e.group?._id || e.group)?.toString() === gid
+    );
+    const groupSettlements = settlements.filter(
+      (s) => (s.group?._id || s.group)?.toString() === gid
+    );
+
+    const { totalExpenses, balanceMap } = calculateDetailedBalances(
+      group.members || [],
+      groupExpenses,
+      groupSettlements
+    );
+
+    const userNet = balanceMap[uid] || 0;
+    const userNetCents = toCents(userNet);
+
+    if (userNetCents > 0) {
+      totalOwedCents += userNetCents;
+    } else if (userNetCents < 0) {
+      totalOweCents += -userNetCents;
+    }
+
+    const baseGroup = typeof group.toObject === 'function' ? group.toObject() : { ...group };
+    return {
+      ...baseGroup,
+      totalExpenses,
+      userNetBalance: Math.abs(userNet),
+      userNetSignedBalance: userNet,
+      userNetStatus: userNetCents > 0 ? 'owed' : userNetCents < 0 ? 'owe' : 'settled',
+    };
+  });
+
+  const netBalanceCents = totalOwedCents - totalOweCents;
+
+  return {
+    totalOwed: fromCents(totalOwedCents),
+    totalOwe: fromCents(totalOweCents),
+    netBalance: fromCents(netBalanceCents),
+    enrichedGroups,
+  };
+};
+
 module.exports = {
   calculateDetailedBalances,
   getGroupBalancesFromDB,
+  buildUserDashboardSummary,
 };
