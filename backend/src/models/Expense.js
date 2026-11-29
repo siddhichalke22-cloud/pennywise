@@ -24,32 +24,45 @@ const expenseSplitSchema = new mongoose.Schema(
 
 const expenseSchema = new mongoose.Schema(
   {
-    description: {
+    group: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Group',
+      required: true,
+      index: true,
+    },
+    title: {
       type: String,
-      required: [true, 'Expense description is required'],
+      required: [true, 'Expense title is required'],
       trim: true,
       maxlength: 100,
+    },
+    description: {
+      type: String,
+      trim: true,
+      maxlength: 300,
+      default: '',
     },
     amount: {
       type: Number,
       required: [true, 'Expense amount is required'],
-      min: 0.01,
+      min: [0.01, 'Expense amount must be greater than 0'],
     },
     currency: {
       type: String,
       default: 'USD',
       uppercase: true,
     },
-    group: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Group',
-      required: true,
-    },
     paidBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       required: true,
     },
+    participants: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+      },
+    ],
     category: {
       type: String,
       enum: Object.values(EXPENSE_CATEGORIES),
@@ -61,13 +74,14 @@ const expenseSchema = new mongoose.Schema(
       default: SPLIT_TYPES.EQUAL,
     },
     splits: [expenseSplitSchema],
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+    },
     date: {
       type: Date,
       default: Date.now,
-    },
-    notes: {
-      type: String,
-      default: '',
     },
   },
   {

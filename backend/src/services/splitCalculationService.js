@@ -1,44 +1,122 @@
 const { SPLIT_TYPES } = require('../utils/constants');
 
 /**
- * Calculates member expense shares based on split strategy
+ * Converts a dollar float to integer cents safely
+ */
+const toCents = (amount) => Math.round(Number(amount) * 100);
+
+/**
+ * Converts integer cents back to 2-decimal number
+ */
+const fromCents = (cents) => Number((cents / 100).toFixed(2));
+
+/**
+ * Calculates member expense shares using exact integer-cent arithmetic
  * @param {number} totalAmount
- * @param {Array<string>} memberIds
+ * @param {Array<string>} participantIds
  * @param {string} splitType
  * @param {Array<Object>} customSplits
  * @returns {Array<Object>} calculated splits
  */
-const calculateSplits = (totalAmount, memberIds, splitType, customSplits = []) => {
-  if (splitType === SPLIT_TYPES.EQUAL) {
-    const count = memberIds.length;
-    if (count === 0) return [];
-    
-    const perPerson = Math.floor((totalAmount / count) * 100) / 100;
-    const remainder = Math.round((totalAmount - perPerson * count) * 100) / 100;
-
-    return memberIds.map((userId, index) => ({
-      user: userId,
-      // Allocate leftover cents to the first member
-      amount: index === 0 ? perPerson + remainder : perPerson,
-    }));
+const calculateSplits = (totalAmount, participantIds, splitType, customSplits = []) => {
+  const numericTotal = Number(totalAmount);
+  if (!Number.isFinite(numericTotal) || numericTotal <= 0) {
+    const err = new Error('Total expense amount must be greater than 0');
+    err.statusCode = 400;
+    throw err;
   }
 
-  if (splitType === SPLIT_TYPES.EXACT) {
-    return customSplits.map((item) => ({
-      user: item.user,
-      amount: Number(item.amount),
-    }));
+  const totalCents = toCents(numericTotal);
+
+  if (splitType === SPLIT_TYPES.EQUAL) {
+    const count = participantIds.length;
+    if (count === 0) {
+      const err = new Error('At least one participant must be selected');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const baseCents = Math.floor(totalCents / count);
+    const remainderCents = totalCents - baseCents * count;
+
+    return participantIds.map((userId, index) => {
+      // Distribute leftover cents 1 by 1 to the first remainderCents members
+      const memberCents = index < remainderCents ? baseCents + 1 : baseCents;
+      return {
+        user: userId,
+        amount: fromCents(memberCents),
+      };
+    });
+  }
+
+  if (splitType === SPLIT_TYPES.UNEQUAL || splitType === SPLIT_TYPES.EXACT) {
+    if (!Array.isArray(customSplits) || customSplits.length === 0) {
+      const err = new Error('Individual split amounts are required for unequal splits');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    let sumCents = 0;
+    const result = customSplits.map((item) => {
+      const amt = Number(item.amount);
+      if (!Number.isFinite(amt) || amt < 0) {
+        const err = new Error('Each member split amount must be a valid non-negative number');
+        err.statusCode = 400;
+        throw err;
+      }
+      const itemCents = toCents(amt);
+      sumCents += itemCents;
+      return {
+        user: item.user,
+        amount: fromCents(itemCents),
+      };
+    });
+
+    if (sumCents !== totalCents) {
+      const err = new Error(
+        `Split amounts (${fromCents(sumCents).toFixed(2)}) must add up to total amount (${fromCents(totalCents).toFixed(2)})`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
+    return result;
   }
 
   if (splitType === SPLIT_TYPES.PERCENTAGE) {
-    return customSplits.map((item) => ({
-      user: item.user,
-      percentage: Number(item.percentage),
-      amount: Math.round(((totalAmount * item.percentage) / 100) * 100) / 100,
-    }));
+    if (!Array.isArray(customSplits) || customSplits.length === 0) {
+      const err = new Error('Percentage splits are required');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const totalPct = customSplits.reduce((acc, item) => acc + Number(item.percentage || 0), 0);
+    if (Math.abs(totalPct - 100) > 0.01) {
+      const err = new Error('Split percentages must add up to 100%');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    let allocatedCents = 0;
+    return customSplits.map((item, idx) => {
+      const pct = Number(item.percentage);
+      let memberCents = Math.round((totalCents * pct) / 100);
+      if (idx === customSplits.length - 1) {
+        memberCents = totalCents - allocatedCents;
+      } else {
+        allocatedCents += memberCents;
+      }
+      return {
+        user: item.user,
+        percentage: pct,
+        amount: fromCents(memberCents),
+      };
+    });
   }
 
-  return [];
+  const err = new Error(`Unsupported split type: ${splitType}`);
+  err.statusCode = 400;
+  throw err;
 };
 
 /**
@@ -48,26 +126,31 @@ const calculateSplits = (totalAmount, memberIds, splitType, customSplits = []) =
  * @returns {Object} net balances by user ID
  */
 const calculateGroupBalances = (expenses, settlements = []) => {
-  const balances = {};
+  const balancesCents = {};
 
-  // Process expenses
+  // Process expenses in integer cents
   expenses.forEach((expense) => {
     const paidBy = expense.paidBy.toString();
-    balances[paidBy] = (balances[paidBy] || 0) + expense.amount;
+    balancesCents[paidBy] = (balancesCents[paidBy] || 0) + toCents(expense.amount);
 
     expense.splits.forEach((split) => {
       const splitUser = split.user.toString();
-      balances[splitUser] = (balances[splitUser] || 0) - split.amount;
+      balancesCents[splitUser] = (balancesCents[splitUser] || 0) - toCents(split.amount);
     });
   });
 
-  // Process settlements
+  // Process settlements in integer cents
   settlements.forEach((settlement) => {
     const payer = settlement.payer.toString();
     const payee = settlement.payee.toString();
 
-    balances[payer] = (balances[payer] || 0) + settlement.amount;
-    balances[payee] = (balances[payee] || 0) - settlement.amount;
+    balancesCents[payer] = (balancesCents[payer] || 0) + toCents(settlement.amount);
+    balancesCents[payee] = (balancesCents[payee] || 0) - toCents(settlement.amount);
+  });
+
+  const balances = {};
+  Object.entries(balancesCents).forEach(([userId, cents]) => {
+    balances[userId] = fromCents(cents);
   });
 
   return balances;
@@ -76,4 +159,6 @@ const calculateGroupBalances = (expenses, settlements = []) => {
 module.exports = {
   calculateSplits,
   calculateGroupBalances,
+  toCents,
+  fromCents,
 };
