@@ -30,6 +30,17 @@ export const GroupProvider = ({ children }) => {
     return res.data;
   };
 
+  const joinGroupByCode = async (joinCode) => {
+    const res = await groupApi.joinGroup(joinCode);
+    if (res.data) {
+      setGroups((prev) => {
+        const exists = prev.some((g) => g._id === res.data._id);
+        return exists ? prev : [res.data, ...prev];
+      });
+    }
+    return res;
+  };
+
   return (
     <GroupContext.Provider
       value={{
@@ -40,6 +51,7 @@ export const GroupProvider = ({ children }) => {
         error,
         fetchGroups,
         createNewGroup,
+        joinGroupByCode,
       }}
     >
       {children}

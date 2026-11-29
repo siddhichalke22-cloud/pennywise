@@ -1,6 +1,8 @@
 import React, { createContext, useState, useEffect, useCallback } from 'react';
+import { Alert } from 'react-native';
 import { tokenStorage } from '../services/storage/tokenStorage';
 import { authApi } from '../services/api/authApi';
+import { groupApi } from '../services/api/groupApi';
 import { setUnauthorizedHandler } from '../services/api/apiClient';
 import { currentUser as mockUser } from '../data/dummyData';
 
@@ -10,6 +12,7 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [pendingJoinCode, setPendingJoinCode] = useState(null);
 
   /**
    * Log out user, purge SecureStore token and session data
@@ -22,6 +25,7 @@ export const AuthProvider = ({ children }) => {
     } finally {
       setUser(null);
       setToken(null);
+      setPendingJoinCode(null);
     }
   }, []);
 
@@ -33,7 +37,6 @@ export const AuthProvider = ({ children }) => {
 
   /**
    * Restore saved session on app launch
-   * Reads JWT token from Expo SecureStore and validates against backend
    */
   useEffect(() => {
     const restoreSession = async () => {
@@ -47,7 +50,6 @@ export const AuthProvider = ({ children }) => {
             setUser(storedUser);
           }
 
-          // Verify token against backend /api/auth/me
           try {
             const profileRes = await authApi.getMe();
             if (profileRes && profileRes.data) {
@@ -72,6 +74,30 @@ export const AuthProvider = ({ children }) => {
   }, [logout]);
 
   /**
+   * Complete a pending group join right after login or registration
+   */
+  const completePendingGroupJoin = async (codeToJoin) => {
+    const code = codeToJoin || pendingJoinCode;
+    if (!code) return null;
+
+    try {
+      const joinRes = await groupApi.joinGroup(code);
+      setPendingJoinCode(null);
+      if (joinRes?.data) {
+        Alert.alert(
+          'Joined Group! 🎉',
+          `You have been added to "${joinRes.data.name}".`
+        );
+        return joinRes.data;
+      }
+    } catch (joinErr) {
+      setPendingJoinCode(null);
+      Alert.alert('Group Join Notice', joinErr.message || 'Could not join group.');
+    }
+    return null;
+  };
+
+  /**
    * Log in user via POST /api/auth/login
    */
   const login = async (email, password) => {
@@ -88,6 +114,11 @@ export const AuthProvider = ({ children }) => {
 
       setToken(userToken);
       setUser(userData);
+
+      if (pendingJoinCode) {
+        await completePendingGroupJoin(pendingJoinCode);
+      }
+
       return res;
     }
 
@@ -112,6 +143,11 @@ export const AuthProvider = ({ children }) => {
 
       setToken(userToken);
       setUser(userData);
+
+      if (pendingJoinCode) {
+        await completePendingGroupJoin(pendingJoinCode);
+      }
+
       return res;
     }
 
@@ -140,6 +176,8 @@ export const AuthProvider = ({ children }) => {
         token,
         isAuthenticated: !!token,
         isLoading,
+        pendingJoinCode,
+        setPendingJoinCode,
         login,
         loginDemo,
         register,
