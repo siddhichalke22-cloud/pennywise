@@ -175,12 +175,14 @@ export const HomeScreen = ({ navigation }) => {
           <TouchableOpacity
             style={styles.quickActionBtn}
             activeOpacity={0.75}
-            onPress={() => navigation.navigate('Activity')}
+            onPress={() =>
+              navigation.navigate('GroupsTab', { screen: 'JoinGroup' })
+            }
           >
             <View style={styles.quickActionCircle}>
-              <Text style={styles.quickActionEmoji}>📊</Text>
+              <Text style={styles.quickActionEmoji}>🔑</Text>
             </View>
-            <Text style={styles.quickActionLabel}>Activity</Text>
+            <Text style={styles.quickActionLabel}>Join Group</Text>
           </TouchableOpacity>
         </View>
 

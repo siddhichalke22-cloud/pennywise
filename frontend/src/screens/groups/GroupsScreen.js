@@ -22,12 +22,20 @@ export const GroupsScreen = ({ navigation }) => {
         title="Your Groups"
         subtitle="Shared expense communities"
         rightAction={
-          <CustomButton
-            title="+ New Group"
-            size="sm"
-            variant="primary"
-            onPress={() => navigation.navigate('CreateGroup')}
-          />
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <CustomButton
+              title="🔑 Join"
+              size="sm"
+              variant="secondary"
+              onPress={() => navigation.navigate('JoinGroup')}
+            />
+            <CustomButton
+              title="+ New"
+              size="sm"
+              variant="primary"
+              onPress={() => navigation.navigate('CreateGroup')}
+            />
+          </View>
         }
       />
       <FlatList

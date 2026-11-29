@@ -33,7 +33,7 @@ import { validateRegistrationForm } from '../../utils/validators';
  * - Inline error banners & client-side pre-validation
  */
 export const RegisterScreen = ({ navigation }) => {
-  const { register } = useAuth();
+  const { register, pendingJoinCode } = useAuth();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -119,6 +119,15 @@ export const RegisterScreen = ({ navigation }) => {
               with friends.
             </Text>
           </View>
+
+          {/* Pending Join Code Banner */}
+          {pendingJoinCode ? (
+            <View style={styles.pendingJoinBanner}>
+              <Text style={styles.pendingJoinText}>
+                🔑 You will automatically join group ({pendingJoinCode}) after registering.
+              </Text>
+            </View>
+          ) : null}
 
           {/* Inline Error Banner */}
           {errorMessage ? (

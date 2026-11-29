@@ -32,7 +32,7 @@ import { isValidEmail } from '../../utils/validators';
  * - Navigation links to Register and ForgotPassword
  */
 export const LoginScreen = ({ navigation }) => {
-  const { login, loginDemo } = useAuth();
+  const { login, loginDemo, pendingJoinCode } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -115,6 +115,15 @@ export const LoginScreen = ({ navigation }) => {
               Log in to manage your shared expenses, track group balances, and settle up.
             </Text>
           </View>
+
+          {/* Pending Join Code Banner */}
+          {pendingJoinCode ? (
+            <View style={styles.pendingJoinBanner}>
+              <Text style={styles.pendingJoinText}>
+                🔑 Sign in to automatically join group ({pendingJoinCode})
+              </Text>
+            </View>
+          ) : null}
 
           {/* Inline Error Banner */}
           {errorMessage ? (
@@ -219,6 +228,15 @@ export const LoginScreen = ({ navigation }) => {
               <Text style={styles.footerLink}>Create One</Text>
             </TouchableOpacity>
           </View>
+
+          <TouchableOpacity
+            onPress={() => navigation.navigate('JoinGroup')}
+            style={styles.joinCodeLinkBtn}
+          >
+            <Text style={styles.joinCodeLinkText}>
+              🔑 Have a group join code? Join a Group
+            </Text>
+          </TouchableOpacity>
         </ScrollView>
       </View>
     </KeyboardAvoidingView>
@@ -355,6 +373,28 @@ const styles = StyleSheet.create({
   },
   footerLink: {
     ...typography.bodyBold,
+    color: colors.primary,
+  },
+  pendingJoinBanner: {
+    backgroundColor: colors.secondarySubtle,
+    borderRadius: spacing.borderRadius.md,
+    padding: moderateScale(12),
+    marginBottom: moderateScale(14),
+    borderWidth: 1,
+    borderColor: colors.borderPurple,
+  },
+  pendingJoinText: {
+    ...typography.bodySmallBold,
+    color: colors.primaryDark,
+    textAlign: 'center',
+  },
+  joinCodeLinkBtn: {
+    marginTop: moderateScale(18),
+    alignItems: 'center',
+    paddingVertical: moderateScale(8),
+  },
+  joinCodeLinkText: {
+    ...typography.bodySmallBold,
     color: colors.primary,
   },
 });
