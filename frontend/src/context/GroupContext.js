@@ -1,5 +1,7 @@
-import React, { createContext, useState, useCallback } from 'react';
+import React, { createContext, useState, useCallback, useEffect } from 'react';
 import { groupApi } from '../services/api/groupApi';
+import offlineStorage from '../services/storage/offlineStorage';
+import networkService from '../services/network/networkService';
 
 export const GroupContext = createContext(null);
 
@@ -8,15 +10,37 @@ export const GroupProvider = ({ children }) => {
   const [activeGroup, setActiveGroup] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [lastSynchronized, setLastSynchronized] = useState(null);
+  const [isOffline, setIsOffline] = useState(!networkService.isConnected);
+
+  useEffect(() => {
+    const unsubscribe = networkService.subscribe((state) => {
+      setIsOffline(!state.isConnected);
+    });
+    return unsubscribe;
+  }, []);
 
   const fetchGroups = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const res = await groupApi.getGroups();
-      setGroups(res.data || []);
+      const fetched = res.data || [];
+      setGroups(fetched);
+      setLastSynchronized(new Date().toISOString());
+
+      // 10. Refresh cached data after successful API requests
+      await offlineStorage.saveGroups(fetched);
     } catch (err) {
-      setError(err.message);
+      console.log('[GroupContext] Network request failed, attempting offline cache:', err.message);
+      // 5. Display cached information when there is no internet connection
+      const cached = await offlineStorage.getGroups();
+      if (cached && cached.data) {
+        setGroups(cached.data);
+        setLastSynchronized(cached.lastSynchronized);
+      } else {
+        setError(err.message);
+      }
     } finally {
       setLoading(false);
     }
@@ -25,7 +49,11 @@ export const GroupProvider = ({ children }) => {
   const createNewGroup = async (groupData) => {
     const res = await groupApi.createGroup(groupData);
     if (res.data) {
-      setGroups((prev) => [res.data, ...prev]);
+      setGroups((prev) => {
+        const nextGroups = [res.data, ...prev];
+        offlineStorage.saveGroups(nextGroups);
+        return nextGroups;
+      });
     }
     return res.data;
   };
@@ -35,7 +63,9 @@ export const GroupProvider = ({ children }) => {
     if (res.data) {
       setGroups((prev) => {
         const exists = prev.some((g) => g._id === res.data._id);
-        return exists ? prev : [res.data, ...prev];
+        const nextGroups = exists ? prev : [res.data, ...prev];
+        offlineStorage.saveGroups(nextGroups);
+        return nextGroups;
       });
     }
     return res;
@@ -49,6 +79,8 @@ export const GroupProvider = ({ children }) => {
         setActiveGroup,
         loading,
         error,
+        lastSynchronized,
+        isOffline,
         fetchGroups,
         createNewGroup,
         joinGroupByCode,

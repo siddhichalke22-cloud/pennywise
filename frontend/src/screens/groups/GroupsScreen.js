@@ -4,40 +4,61 @@ import Header from '../../components/common/Header';
 import CustomButton from '../../components/common/CustomButton';
 import GroupCard from '../../components/group/GroupCard';
 import EmptyState from '../../components/common/EmptyState';
+import OfflineNotice from '../../components/common/OfflineNotice';
 import { useGroups } from '../../hooks/useGroups';
+import { useNetwork } from '../../hooks/useNetwork';
 import colors from '../../theme/colors';
 import { moderateScale } from '../../utils/responsive';
 
 export const GroupsScreen = ({ navigation }) => {
-  const { groups, loading, fetchGroups } = useGroups();
+  const { groups, loading, lastSynchronized, isOffline, fetchGroups } = useGroups();
+  const { requireOnline } = useNetwork();
 
   useEffect(() => {
     fetchGroups();
   }, [fetchGroups]);
+
+  const handleJoin = () => {
+    if (!requireOnline('join a group')) return;
+    navigation.navigate('JoinGroup');
+  };
+
+  const handleCreate = () => {
+    if (!requireOnline('create a group')) return;
+    navigation.navigate('CreateGroup');
+  };
 
   return (
     <View style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
       <Header
         title="Your Groups"
-        subtitle="Shared expense communities"
+        subtitle={
+          isOffline
+            ? 'Offline Mode (Read-Only)'
+            : 'Shared expense communities'
+        }
         rightAction={
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <CustomButton
               title="🔑 Join"
               size="sm"
               variant="secondary"
-              onPress={() => navigation.navigate('JoinGroup')}
+              onPress={handleJoin}
             />
             <CustomButton
               title="+ New"
               size="sm"
               variant="primary"
-              onPress={() => navigation.navigate('CreateGroup')}
+              onPress={handleCreate}
             />
           </View>
         }
       />
+
+      {/* Offline Mode Indicator */}
+      <OfflineNotice lastSynchronized={lastSynchronized} />
+
       <FlatList
         data={groups}
         keyExtractor={(item) => item._id || item.id}
@@ -59,11 +80,15 @@ export const GroupsScreen = ({ navigation }) => {
         ListEmptyComponent={
           !loading ? (
             <EmptyState
-              icon="👥"
-              title="No groups yet"
-              description="Create a group for your trip, apartment, or dinner club to start splitting bills."
-              actionTitle="+ Create First Group"
-              onAction={() => navigation.navigate('CreateGroup')}
+              icon={isOffline ? '⚡' : '👥'}
+              title={isOffline ? 'No cached groups found' : 'No groups yet'}
+              description={
+                isOffline
+                  ? 'Connect to the internet to load and sync your groups.'
+                  : 'Create a group for your trip, apartment, or dinner club to start splitting bills.'
+              }
+              actionTitle={isOffline ? undefined : '+ Create First Group'}
+              onAction={isOffline ? undefined : handleCreate}
             />
           ) : null
         }
