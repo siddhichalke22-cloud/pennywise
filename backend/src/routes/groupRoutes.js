@@ -5,14 +5,35 @@ const {
   getUserGroups,
   getGroupById,
   addMember,
+  validateJoinCode,
+  joinGroupByCode,
 } = require('../controllers/groupController');
 const { protect } = require('../middleware/authMiddleware');
 const validate = require('../middleware/validate');
 
 const router = express.Router();
 
-// All group routes require JWT authentication
+// Public endpoint to validate join code before unauthenticated user registers/logs in
+router.get('/validate-code/:joinCode', validateJoinCode);
+
+// All remaining group routes require JWT authentication
 router.use(protect);
+
+router.post(
+  '/join',
+  [
+    body('joinCode')
+      .trim()
+      .notEmpty()
+      .withMessage('Join code is required')
+      .isAlphanumeric()
+      .withMessage('Join code must contain only letters and numbers')
+      .isLength({ min: 6, max: 10 })
+      .withMessage('Join code must be between 6 and 10 characters'),
+  ],
+  validate,
+  joinGroupByCode
+);
 
 router.route('/')
   .get(getUserGroups)

@@ -109,9 +109,74 @@ const addMember = async (req, res, next) => {
   }
 };
 
+/**
+ * Validate a group join code (Public - returns non-sensitive group preview)
+ * GET /api/groups/validate-code/:joinCode
+ */
+const validateJoinCode = async (req, res, next) => {
+  try {
+    const rawCode = req.params.joinCode || '';
+    const joinCode = rawCode.trim().toUpperCase();
+
+    if (!joinCode || joinCode.length < 6) {
+      return sendResponse(res, 400, false, 'Please enter a valid 6-character join code');
+    }
+
+    const group = await Group.findOne({ joinCode }).select('name category members joinCode');
+    if (!group) {
+      return sendResponse(res, 404, false, 'Invalid join code. No group found with that code.');
+    }
+
+    return sendResponse(res, 200, true, 'Valid join code', {
+      name: group.name,
+      category: group.category,
+      membersCount: group.members.length,
+      joinCode: group.joinCode,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Join an existing group using its short join code
+ * POST /api/groups/join (Protected)
+ */
+const joinGroupByCode = async (req, res, next) => {
+  try {
+    const joinCode = req.body.joinCode.trim().toUpperCase();
+    const group = await Group.findOne({ joinCode });
+
+    if (!group) {
+      return sendResponse(res, 404, false, 'Invalid join code. No group found with that code.');
+    }
+
+    const alreadyMember = group.members.some(
+      (m) => m.user.toString() === req.user._id.toString()
+    );
+    if (alreadyMember) {
+      return sendResponse(res, 400, false, 'You are already a member of this group.');
+    }
+
+    group.members.push({ user: req.user._id, role: 'member' });
+    await group.save();
+
+    await group.populate([
+      { path: 'createdBy', select: 'name email avatar' },
+      { path: 'members.user', select: 'name email avatar' },
+    ]);
+
+    return sendResponse(res, 200, true, `Successfully joined "${group.name}"!`, group);
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   createGroup,
   getUserGroups,
   getGroupById,
   addMember,
+  validateJoinCode,
+  joinGroupByCode,
 };
