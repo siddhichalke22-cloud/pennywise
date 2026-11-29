@@ -8,7 +8,7 @@
       "developmentClient": true,
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://probably-constitution-toward-residential.trycloudflare.com/api"
+        "EXPO_PUBLIC_API_URL": "https://separation-infections-durable-browser.trycloudflare.com/api"
       }
     },
     "preview": {
@@ -17,7 +17,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://probably-constitution-toward-residential.trycloudflare.com/api"
+        "EXPO_PUBLIC_API_URL": "https://separation-infections-durable-browser.trycloudflare.com/api"
       }
     },
     "production": {
