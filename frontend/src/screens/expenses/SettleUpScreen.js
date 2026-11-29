@@ -6,14 +6,17 @@ import {
   StatusBar,
   ScrollView,
   RefreshControl,
+  Alert,
 } from 'react-native';
 import Header from '../../components/common/Header';
 import Avatar from '../../components/common/Avatar';
+import CustomButton from '../../components/common/CustomButton';
 import LoadingIndicator from '../../components/common/LoadingIndicator';
 import EmptyState from '../../components/common/EmptyState';
 import { groupApi } from '../../services/api/groupApi';
 import { useAuth } from '../../hooks/useAuth';
 import { formatCurrency } from '../../utils/currencyFormatter';
+import { formatDate } from '../../utils/dateFormatter';
 import colors from '../../theme/colors';
 import spacing from '../../theme/spacing';
 import typography from '../../theme/typography';
@@ -21,8 +24,9 @@ import { moderateScale } from '../../utils/responsive';
 
 /**
  * SettleUpScreen
- * Fetches the authoritative simplified settlement plan from GET /api/groups/:groupId/settlements
- * and displays who should pay whom and how much.
+ * 1. Displays suggested payments from the simplified settlement plan (GET /api/groups/:groupId/settlements)
+ * 2. Allows members to mark a suggested external payment as settled (POST /api/groups/:groupId/settlements)
+ * 3. Displays recorded settlement history (GET /api/groups/:groupId/settlements/history)
  */
 export const SettleUpScreen = ({ route, navigation }) => {
   const { groupId } = route.params;
@@ -30,37 +34,110 @@ export const SettleUpScreen = ({ route, navigation }) => {
   const currentUserId = (user?.id || user?._id || '').toString();
 
   const [plan, setPlan] = useState(null);
+  const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [settlingKey, setSettlingKey] = useState(null);
   const [error, setError] = useState(null);
 
-  const fetchSettlementPlan = useCallback(async () => {
+  const fetchSettlementData = useCallback(async () => {
     try {
       setError(null);
-      const res = await groupApi.getGroupSettlements(groupId);
-      setPlan(res.data);
+      const [planRes, historyRes] = await Promise.all([
+        groupApi.getGroupSettlements(groupId),
+        groupApi.getSettlementHistory(groupId),
+      ]);
+      setPlan(planRes.data);
+      setHistory(historyRes.data?.settlements || []);
     } catch (err) {
-      setError(err.message || 'Unable to load settlement plan.');
+      setError(err.message || 'Unable to load settlement information.');
     } finally {
       setLoading(false);
     }
   }, [groupId]);
 
   useEffect(() => {
-    fetchSettlementPlan();
-  }, [fetchSettlementPlan]);
+    fetchSettlementData();
+  }, [fetchSettlementData]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await fetchSettlementPlan();
+    await fetchSettlementData();
     setRefreshing(false);
-  }, [fetchSettlementPlan]);
+  }, [fetchSettlementData]);
+
+  const handleMarkAsSettled = (tx, txKey) => {
+    const fromUser = tx.from || {};
+    const toUser = tx.to || {};
+    const fromId = (fromUser._id || fromUser.id || '').toString();
+    const toId = (toUser._id || toUser.id || '').toString();
+    const currency = plan?.currency || 'USD';
+    const formattedAmt = formatCurrency(tx.amount, currency);
+
+    Alert.alert(
+      'Confirm Settlement',
+      `Record that ${fromUser.name || 'Sender'} paid ${
+        toUser.name || 'Receiver'
+      } ${formattedAmt} outside the app?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Mark as Settled',
+          onPress: async () => {
+            try {
+              setSettlingKey(txKey);
+              const idempotencyKey = `${groupId}_${fromId}_${toId}_${Math.round(
+                tx.amount * 100
+              )}_${Date.now()}`;
+
+              const res = await groupApi.recordSettlement(groupId, {
+                sender: fromId,
+                receiver: toId,
+                amount: tx.amount,
+                idempotencyKey,
+              });
+
+              const { settlement, updatedSettlementPlan } = res.data || {};
+              if (updatedSettlementPlan) {
+                setPlan((prev) => ({
+                  ...prev,
+                  ...updatedSettlementPlan,
+                }));
+              }
+              if (settlement) {
+                setHistory((prev) => [settlement, ...prev]);
+              }
+
+              Alert.alert(
+                'Settlement Recorded! ✅',
+                res.message || 'Payment recorded and balances recalculated.'
+              );
+            } catch (err) {
+              Alert.alert(
+                'Settlement Failed',
+                err.message || 'Could not record settlement.'
+              );
+            } finally {
+              setSettlingKey(null);
+            }
+          },
+        },
+      ]
+    );
+  };
 
   if (loading) {
     return (
       <View style={styles.container}>
-        <Header title="Simplified Settlements" showBack onBack={() => navigation.goBack()} />
-        <LoadingIndicator fullScreen text="Calculating optimal settlement plan..." />
+        <Header
+          title="Settle Up"
+          showBack
+          onBack={() => navigation.goBack()}
+        />
+        <LoadingIndicator
+          fullScreen
+          text="Loading settlement plan & history..."
+        />
       </View>
     );
   }
@@ -68,7 +145,11 @@ export const SettleUpScreen = ({ route, navigation }) => {
   if (error) {
     return (
       <View style={styles.container}>
-        <Header title="Simplified Settlements" showBack onBack={() => navigation.goBack()} />
+        <Header
+          title="Settle Up"
+          showBack
+          onBack={() => navigation.goBack()}
+        />
         <View style={styles.centerBox}>
           <EmptyState
             icon="🔒"
@@ -77,7 +158,7 @@ export const SettleUpScreen = ({ route, navigation }) => {
             actionTitle="Retry"
             onAction={() => {
               setLoading(true);
-              fetchSettlementPlan();
+              fetchSettlementData();
             }}
           />
         </View>
@@ -92,8 +173,8 @@ export const SettleUpScreen = ({ route, navigation }) => {
     <View style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
       <Header
-        title="Simplified Settlements"
-        subtitle={plan?.groupName || 'Minimum payments needed'}
+        title="Settle Up"
+        subtitle={plan?.groupName || 'Record external payments'}
         showBack
         onBack={() => navigation.goBack()}
       />
@@ -111,94 +192,147 @@ export const SettleUpScreen = ({ route, navigation }) => {
       >
         {/* Summary Hero Card */}
         <View style={styles.heroCard}>
-          <Text style={styles.heroBadge}>⚡ DEBT SIMPLIFIER</Text>
+          <Text style={styles.heroBadge}>⚡ SIMPLIFIED SETTLEMENT PLAN</Text>
           <Text style={styles.heroTitle}>
             {settlements.length === 0
               ? 'All Balances Settled'
               : `${settlements.length} ${
                   settlements.length === 1 ? 'Payment' : 'Payments'
-                } Needed`}
+                } Remaining`}
           </Text>
           <Text style={styles.heroSubtitle}>
-            Total transfer volume:{' '}
+            Remaining to settle:{' '}
             {formatCurrency(plan?.totalSettlementAmount || 0, currency)}
           </Text>
         </View>
+
+        {/* Suggested Payments Section */}
+        <Text style={styles.sectionTitle}>Suggested Payments</Text>
 
         {settlements.length === 0 ? (
           <EmptyState
             icon="🎉"
             title="Everyone is settled up!"
-            description="No payments are required right now in this group."
-            actionTitle="Back to Group"
-            onAction={() => navigation.goBack()}
+            description="All group expenses have been settled. No payments are pending."
           />
         ) : (
-          <View>
-            <Text style={styles.sectionTitle}>Suggested Settlement Plan</Text>
+          settlements.map((tx, idx) => {
+            const fromUser = tx.from || {};
+            const toUser = tx.to || {};
+            const fromId = (fromUser._id || fromUser.id || '').toString();
+            const toId = (toUser._id || toUser.id || '').toString();
+            const isFromMe = fromId === currentUserId;
+            const isToMe = toId === currentUserId;
+            const txKey = `${fromId}_${toId}_${idx}`;
 
-            {settlements.map((tx, idx) => {
-              const fromUser = tx.from || {};
-              const toUser = tx.to || {};
-              const fromId = (fromUser._id || fromUser.id || '').toString();
-              const toId = (toUser._id || toUser.id || '').toString();
-              const isFromMe = fromId === currentUserId;
-              const isToMe = toId === currentUserId;
-
-              return (
-                <View key={`${fromId}_${toId}_${idx}`} style={styles.txCard}>
-                  <View style={styles.participantsRow}>
-                    <View style={styles.userCol}>
-                      <Avatar
-                        name={fromUser.name || 'Payer'}
-                        uri={fromUser.avatar}
-                        size={moderateScale(44)}
-                      />
-                      <Text style={styles.userName} numberOfLines={1}>
-                        {isFromMe ? 'You' : fromUser.name?.split(' ')[0] || 'Member'}
-                      </Text>
-                      <Text style={styles.roleTag}>Pays</Text>
-                    </View>
-
-                    <View style={styles.centerArrowCol}>
-                      <View style={styles.amountPill}>
-                        <Text style={styles.amountText}>
-                          {formatCurrency(tx.amount, currency)}
-                        </Text>
-                      </View>
-                      <Text style={styles.arrowText}>──────➔</Text>
-                    </View>
-
-                    <View style={styles.userCol}>
-                      <Avatar
-                        name={toUser.name || 'Recipient'}
-                        uri={toUser.avatar}
-                        size={moderateScale(44)}
-                      />
-                      <Text style={styles.userName} numberOfLines={1}>
-                        {isToMe ? 'You' : toUser.name?.split(' ')[0] || 'Member'}
-                      </Text>
-                      <Text style={styles.roleTag}>Receives</Text>
-                    </View>
+            return (
+              <View key={txKey} style={styles.txCard}>
+                <View style={styles.participantsRow}>
+                  <View style={styles.userCol}>
+                    <Avatar
+                      name={fromUser.name || 'Sender'}
+                      uri={fromUser.avatar}
+                      size={moderateScale(44)}
+                    />
+                    <Text style={styles.userName} numberOfLines={1}>
+                      {isFromMe ? 'You' : fromUser.name?.split(' ')[0] || 'Member'}
+                    </Text>
+                    <Text style={styles.roleTag}>Pays</Text>
                   </View>
 
-                  <View style={styles.divider} />
-                  <Text style={styles.summaryLine}>
-                    <Text style={styles.bold}>
-                      {isFromMe ? 'You' : fromUser.name}
-                    </Text>{' '}
-                    {isFromMe ? 'pay' : 'pays'}{' '}
-                    <Text style={styles.bold}>
-                      {isToMe ? 'You' : toUser.name}
-                    </Text>{' '}
-                    <Text style={styles.boldAmount}>
-                      {formatCurrency(tx.amount, currency)}
+                  <View style={styles.centerArrowCol}>
+                    <View style={styles.amountPill}>
+                      <Text style={styles.amountText}>
+                        {formatCurrency(tx.amount, currency)}
+                      </Text>
+                    </View>
+                    <Text style={styles.arrowText}>──────➔</Text>
+                  </View>
+
+                  <View style={styles.userCol}>
+                    <Avatar
+                      name={toUser.name || 'Receiver'}
+                      uri={toUser.avatar}
+                      size={moderateScale(44)}
+                    />
+                    <Text style={styles.userName} numberOfLines={1}>
+                      {isToMe ? 'You' : toUser.name?.split(' ')[0] || 'Member'}
                     </Text>
-                  </Text>
+                    <Text style={styles.roleTag}>Receives</Text>
+                  </View>
                 </View>
-              );
-            })}
+
+                <View style={styles.divider} />
+                <Text style={styles.summaryLine}>
+                  <Text style={styles.bold}>
+                    {isFromMe ? 'You' : fromUser.name}
+                  </Text>{' '}
+                  {isFromMe ? 'pay' : 'pays'}{' '}
+                  <Text style={styles.bold}>
+                    {isToMe ? 'You' : toUser.name}
+                  </Text>{' '}
+                  <Text style={styles.boldAmount}>
+                    {formatCurrency(tx.amount, currency)}
+                  </Text>
+                </Text>
+
+                <CustomButton
+                  title="✓ Mark as Settled"
+                  variant="secondary"
+                  size="md"
+                  fullWidth
+                  loading={settlingKey === txKey}
+                  disabled={settlingKey !== null}
+                  onPress={() => handleMarkAsSettled(tx, txKey)}
+                  style={styles.settleActionBtn}
+                />
+              </View>
+            );
+          })
+        )}
+
+        {/* Recorded Settlement History Section */}
+        <Text style={[styles.sectionTitle, { marginTop: moderateScale(20) }]}>
+          Settlement History ({history.length})
+        </Text>
+
+        {history.length === 0 ? (
+          <View style={styles.emptyHistoryBox}>
+            <Text style={styles.emptyHistoryText}>
+              No settlements have been recorded in this group yet.
+            </Text>
           </View>
+        ) : (
+          history.map((item) => {
+            const payer = item.payer || item.sender || {};
+            const payee = item.payee || item.receiver || {};
+            const payerId = (payer._id || payer.id || '').toString();
+            const payeeId = (payee._id || payee.id || '').toString();
+
+            return (
+              <View key={item._id || item.id} style={styles.historyCard}>
+                <View style={styles.historyLeft}>
+                  <View style={styles.historyIconBox}>
+                    <Text style={styles.historyIcon}>✅</Text>
+                  </View>
+                  <View style={styles.historyInfo}>
+                    <Text style={styles.historyTitle}>
+                      {payerId === currentUserId ? 'You' : payer.name || 'Member'} paid{' '}
+                      {payeeId === currentUserId ? 'You' : payee.name || 'Member'}
+                    </Text>
+                    <Text style={styles.historyMeta}>
+                      {formatDate(item.date || item.settledAt)} •{' '}
+                      {(item.status || 'completed').toUpperCase()}
+                    </Text>
+                  </View>
+                </View>
+
+                <Text style={styles.historyAmount}>
+                  {formatCurrency(item.amount, item.currency || currency)}
+                </Text>
+              </View>
+            );
+          })
         )}
       </ScrollView>
     </View>
@@ -317,6 +451,70 @@ const styles = StyleSheet.create({
   boldAmount: {
     color: colors.primaryDark,
     fontWeight: '800',
+  },
+  settleActionBtn: {
+    marginTop: moderateScale(12),
+  },
+  emptyHistoryBox: {
+    backgroundColor: colors.white,
+    borderRadius: spacing.borderRadius.lg,
+    padding: moderateScale(18),
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    alignItems: 'center',
+  },
+  emptyHistoryText: {
+    ...typography.bodySmall,
+    color: colors.textSecondary,
+    textAlign: 'center',
+  },
+  historyCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.white,
+    borderRadius: spacing.borderRadius.lg,
+    padding: moderateScale(14),
+    marginBottom: moderateScale(8),
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    ...spacing.shadows.subtle,
+  },
+  historyLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    marginRight: moderateScale(10),
+  },
+  historyIconBox: {
+    width: moderateScale(38),
+    height: moderateScale(38),
+    borderRadius: spacing.borderRadius.sm,
+    backgroundColor: colors.successSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: moderateScale(10),
+  },
+  historyIcon: {
+    fontSize: moderateScale(18),
+  },
+  historyInfo: {
+    flex: 1,
+  },
+  historyTitle: {
+    ...typography.bodyBold,
+    color: colors.text,
+    fontSize: moderateScale(14),
+  },
+  historyMeta: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    marginTop: moderateScale(2),
+  },
+  historyAmount: {
+    ...typography.bodyBold,
+    color: colors.successDark,
+    fontSize: moderateScale(15),
   },
 });
 
