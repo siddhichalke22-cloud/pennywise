@@ -4,6 +4,7 @@ const {
   createExpense,
   getGroupExpenses,
   getExpenseById,
+  updateExpense,
   deleteExpense,
 } = require('../controllers/expenseController');
 const { protect } = require('../middleware/authMiddleware');
@@ -29,6 +30,25 @@ router.route('/group/:groupId')
 
 router.route('/:expenseId')
   .get(getExpenseById)
+  .put(
+    [
+      body('title')
+        .trim()
+        .notEmpty()
+        .withMessage('Expense title is required')
+        .isLength({ max: 100 })
+        .withMessage('Title cannot exceed 100 characters'),
+      body('amount')
+        .isFloat({ gt: 0 })
+        .withMessage('Total amount must be greater than 0'),
+      body('splitType')
+        .optional()
+        .isIn(['EQUAL', 'UNEQUAL', 'EXACT', 'PERCENTAGE'])
+        .withMessage('Invalid split type'),
+    ],
+    validate,
+    updateExpense
+  )
   .delete(deleteExpense);
 
 module.exports = router;
