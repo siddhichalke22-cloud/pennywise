@@ -14,7 +14,12 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.pennywise.app"
+      "bundleIdentifier": "com.pennywise.app",
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        }
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -27,8 +32,13 @@
       "favicon": "./assets/favicon.png"
     },
     "extra": {
-      "apiUrl": "http://11.6.4.132:5001/api"
+      "apiUrl": "http://11.6.4.132:5001/api",
+      "eas": {
+        "projectId": "85e08d84-a52d-4ecc-a8bd-7da19539ef3b"
+      }
     },
-    "plugins": []
+    "plugins": [
+      "./plugins/withCleartextTraffic"
+    ]
   }
 }

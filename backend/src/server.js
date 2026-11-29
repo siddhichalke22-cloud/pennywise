@@ -6,7 +6,7 @@ const PORT = process.env.PORT || 5000;
 
 // Initialize Database connection then start HTTP server
 connectDB().then(() => {
-  app.listen(PORT, () => {
+  app.listen(PORT, '0.0.0.0', () => {
     console.log(`[Server] Pennywise backend running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
   });
 }).catch((err) => {

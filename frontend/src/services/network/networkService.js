@@ -31,7 +31,8 @@ class NetworkService {
               ? state.isInternetReachable
               : connected;
 
-          this.isConnected = connected && reachable;
+          // Only require active network interface; LAN/local APIs may work even when isInternetReachable is false
+          this.isConnected = Boolean(connected);
           this.isInternetReachable = reachable;
           this.notifyListeners();
         });
@@ -87,14 +88,26 @@ class NetworkService {
     if (NetInfo && typeof NetInfo.fetch === 'function') {
       try {
         const state = await NetInfo.fetch();
-        const online = Boolean(state.isConnected && (state.isInternetReachable ?? true));
+        const online = Boolean(state.isConnected);
         this.isConnected = online;
+        this.isInternetReachable =
+          state.isInternetReachable !== null && state.isInternetReachable !== undefined
+            ? state.isInternetReachable
+            : online;
         return online;
       } catch (e) {
         return this.isConnected;
       }
     }
     return this.isConnected;
+  }
+
+  markOnline() {
+    if (!this.isConnected) {
+      this.isConnected = true;
+      this.isInternetReachable = true;
+      this.notifyListeners();
+    }
   }
 
   /**

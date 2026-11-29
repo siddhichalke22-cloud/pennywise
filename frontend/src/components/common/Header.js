@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import colors from '../../theme/colors';
 import spacing from '../../theme/spacing';
 import typography from '../../theme/typography';
@@ -27,12 +28,14 @@ export const Header = ({
   centerTitle = false,
   style,
 }) => {
+  const insets = useSafeAreaInsets();
   const rightSlot = rightElement || rightAction;
 
   return (
     <View
       style={[
         styles.header,
+        { paddingTop: Math.max(insets.top, moderateScale(12)) },
         transparent ? styles.transparentHeader : styles.solidHeader,
         style,
       ]}

@@ -1,7 +1,12 @@
 import axios from 'axios';
+import Constants from 'expo-constants';
 import { tokenStorage } from '../storage/tokenStorage';
+import networkService from '../network/networkService';
 
-const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api';
+const BASE_URL =
+  process.env.EXPO_PUBLIC_API_URL ||
+  Constants.expoConfig?.extra?.apiUrl ||
+  'http://localhost:5000/api';
 
 let unauthorizedHandler = null;
 
@@ -38,7 +43,10 @@ apiClient.interceptors.request.use(
 
 // Response interceptor: extract response payload and handle 401 unauthorized globally
 apiClient.interceptors.response.use(
-  (response) => response.data,
+  (response) => {
+    networkService.markOnline();
+    return response.data;
+  },
   async (error) => {
     const status = error.response?.status;
     const requestUrl = error.config?.url || '';
