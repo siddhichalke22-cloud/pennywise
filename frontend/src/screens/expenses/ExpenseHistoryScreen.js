@@ -102,12 +102,16 @@ export const ExpenseHistoryScreen = ({ route, navigation }) => {
     [fetchExpenses, computeDateRange, selectedPayer]
   );
 
-  // Refetch from page 1 whenever payer or preset filter changes
+  // Refetch from page 1 whenever payer/preset changes or screen regains focus after Edit/Delete
   useEffect(() => {
     if (datePreset !== 'CUSTOM') {
       loadPage(1, false);
     }
-  }, [selectedPayer, datePreset, loadPage]);
+    const unsubscribe = navigation.addListener('focus', () => {
+      loadPage(1, false);
+    });
+    return unsubscribe;
+  }, [selectedPayer, datePreset, loadPage, navigation]);
 
   const handleLoadMore = () => {
     if (!loading && !loadingMore && pagination.hasMore) {

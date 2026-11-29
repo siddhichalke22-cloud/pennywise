@@ -1,7 +1,4 @@
 const { SPLIT_TYPES } = require('../utils/constants');
-const Group = require('../models/Group');
-const Expense = require('../models/Expense');
-const Settlement = require('../models/Settlement');
 
 /**
  * Converts a dollar float to integer cents safely
@@ -167,6 +164,10 @@ const calculateGroupBalances = (expenses, settlements = []) => {
  * @returns {Promise<{ totalExpenses: number, balances: Object }>}
  */
 const recalculateGroupBalancesFromDB = async (groupId) => {
+  const Group = require('../models/Group');
+  const Expense = require('../models/Expense');
+  const Settlement = require('../models/Settlement');
+
   const [group, expenses, settlements] = await Promise.all([
     Group.findById(groupId),
     Expense.find({ group: groupId }).select('amount paidBy splits'),

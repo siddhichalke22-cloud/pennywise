@@ -56,7 +56,11 @@ export const ExpenseDetailScreen = ({ route, navigation }) => {
 
   useEffect(() => {
     fetchExpenseDetails();
-  }, [fetchExpenseDetails]);
+    const unsubscribe = navigation.addListener('focus', () => {
+      fetchExpenseDetails();
+    });
+    return unsubscribe;
+  }, [fetchExpenseDetails, navigation]);
 
   const handleDelete = () => {
     Alert.alert(
@@ -114,6 +118,15 @@ export const ExpenseDetailScreen = ({ route, navigation }) => {
   }
 
   const paidById = (expense.paidBy?._id || expense.paidBy?.id || '').toString();
+  const createdById = (expense.createdBy?._id || expense.createdBy?.id || expense.createdBy || '').toString();
+  const groupId = (expense.group?._id || expense.group?.id || expense.group || '').toString();
+  const currentMemberRecord = (expense.group?.members || []).find(
+    (m) => (m.user?._id || m.user)?.toString() === currentUserId
+  );
+  const canModify =
+    currentUserId === createdById ||
+    currentUserId === paidById ||
+    currentMemberRecord?.role === 'admin';
   const isPaidByMe = paidById === currentUserId;
   const currency = expense.currency || expense.group?.currency || 'USD';
   const categoryIcon =
@@ -224,18 +237,38 @@ export const ExpenseDetailScreen = ({ route, navigation }) => {
           })}
         </View>
 
-        {/* Delete Action */}
-        <CustomButton
-          title="Delete Expense"
-          variant="outline"
-          size="lg"
-          fullWidth
-          loading={deleting}
-          disabled={deleting}
-          onPress={handleDelete}
-          textStyle={{ color: colors.dangerDark }}
-          style={styles.deleteBtn}
-        />
+        {/* Edit & Delete Actions (Authorized Users Only) */}
+        {canModify ? (
+          <View style={styles.actionsWrapper}>
+            <CustomButton
+              title="✏️ Edit Expense"
+              variant="secondary"
+              size="lg"
+              fullWidth
+              disabled={deleting}
+              onPress={() =>
+                navigation.navigate('AddExpense', {
+                  groupId,
+                  expenseId: expense._id || expense.id,
+                  expense,
+                })
+              }
+              style={styles.editBtn}
+            />
+
+            <CustomButton
+              title="Delete Expense"
+              variant="outline"
+              size="lg"
+              fullWidth
+              loading={deleting}
+              disabled={deleting}
+              onPress={handleDelete}
+              textStyle={{ color: colors.dangerDark }}
+              style={styles.deleteBtn}
+            />
+          </View>
+        ) : null}
       </ScrollView>
     </View>
   );
@@ -381,8 +414,14 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: colors.borderLight,
   },
-  deleteBtn: {
+  actionsWrapper: {
     marginTop: moderateScale(20),
+    gap: moderateScale(10),
+  },
+  editBtn: {
+    marginBottom: 0,
+  },
+  deleteBtn: {
     borderColor: colors.dangerLight,
   },
 });

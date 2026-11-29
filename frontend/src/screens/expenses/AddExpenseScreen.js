@@ -33,24 +33,56 @@ const getFormattedDate = (offsetDays = 0) => {
   return d.toISOString().split('T')[0];
 };
 
+const toISODateString = (dateInput) => {
+  if (!dateInput) return getFormattedDate(0);
+  const d = new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return getFormattedDate(0);
+  return d.toISOString().split('T')[0];
+};
+
 export const AddExpenseScreen = ({ route, navigation }) => {
-  const { groupId } = route.params;
+  const { groupId, expenseId, expense: existingExpense } = route.params;
+  const isEditMode = Boolean(expenseId || existingExpense);
+
   const { user } = useAuth();
   const currentUserId = (user?.id || user?._id || '').toString();
 
   const [members, setMembers] = useState([]);
-  const [groupCurrency, setGroupCurrency] = useState('USD');
+  const [groupCurrency, setGroupCurrency] = useState(
+    existingExpense?.currency || 'USD'
+  );
   const [fetchingMembers, setFetchingMembers] = useState(true);
 
-  // Form fields
-  const [title, setTitle] = useState('');
-  const [amount, setAmount] = useState('');
-  const [paidBy, setPaidBy] = useState(currentUserId);
-  const [date, setDate] = useState(getFormattedDate(0));
-  const [description, setDescription] = useState('');
-  const [splitType, setSplitType] = useState(SPLIT_TYPES.EQUAL);
+  // Form fields (pre-populated if in Edit mode)
+  const [title, setTitle] = useState(
+    existingExpense?.title || existingExpense?.description || ''
+  );
+  const [amount, setAmount] = useState(
+    existingExpense?.amount ? String(existingExpense.amount) : ''
+  );
+  const [paidBy, setPaidBy] = useState(
+    (
+      existingExpense?.paidBy?._id ||
+      existingExpense?.paidBy?.id ||
+      existingExpense?.paidBy ||
+      currentUserId
+    ).toString()
+  );
+  const [date, setDate] = useState(
+    existingExpense?.date ? toISODateString(existingExpense.date) : getFormattedDate(0)
+  );
+  const [description, setDescription] = useState(
+    existingExpense?.title && existingExpense?.description
+      ? existingExpense.description
+      : ''
+  );
+  const [splitType, setSplitType] = useState(
+    existingExpense?.splitType === SPLIT_TYPES.UNEQUAL ||
+      existingExpense?.splitType === SPLIT_TYPES.EXACT
+      ? SPLIT_TYPES.UNEQUAL
+      : SPLIT_TYPES.EQUAL
+  );
 
-  // Selected participant IDs and unequal amounts map { [userId]: string }
   const [selectedIds, setSelectedIds] = useState([]);
   const [unequalAmounts, setUnequalAmounts] = useState({});
 
@@ -68,7 +100,22 @@ export const AddExpenseScreen = ({ route, navigation }) => {
           setMembers(memberList);
 
           const allIds = memberList.map((m) => (m._id || m.id).toString());
-          setSelectedIds(allIds);
+
+          if (isEditMode && existingExpense?.splits?.length > 0) {
+            const splitIds = existingExpense.splits.map((s) =>
+              (s.user?._id || s.user?.id || s.user).toString()
+            );
+            setSelectedIds(splitIds);
+
+            const prefilledUnequal = {};
+            existingExpense.splits.forEach((s) => {
+              const uid = (s.user?._id || s.user?.id || s.user).toString();
+              prefilledUnequal[uid] = Number(s.amount || 0).toFixed(2);
+            });
+            setUnequalAmounts(prefilledUnequal);
+          } else {
+            setSelectedIds(allIds);
+          }
 
           if (!paidBy || !allIds.includes(paidBy)) {
             setPaidBy(allIds.includes(currentUserId) ? currentUserId : allIds[0] || '');
@@ -82,14 +129,13 @@ export const AddExpenseScreen = ({ route, navigation }) => {
     };
 
     loadGroupMembers();
-  }, [groupId, currentUserId]);
+  }, [groupId, currentUserId, isEditMode, existingExpense]);
 
   const totalCents = useMemo(() => {
     const num = parseFloat(amount);
     return Number.isFinite(num) && num > 0 ? Math.round(num * 100) : 0;
   }, [amount]);
 
-  // Equal split preview in integer cents
   const equalSharesMap = useMemo(() => {
     const map = {};
     const count = selectedIds.length;
@@ -104,7 +150,6 @@ export const AddExpenseScreen = ({ route, navigation }) => {
     return map;
   }, [selectedIds, totalCents]);
 
-  // Unequal split sum in integer cents
   const unequalSummary = useMemo(() => {
     let allocatedCents = 0;
     selectedIds.forEach((id) => {
@@ -167,30 +212,47 @@ export const AddExpenseScreen = ({ route, navigation }) => {
 
       splitsPayload = selectedIds.map((uid) => ({
         user: uid,
-        amount: Number((Math.round(parseFloat(unequalAmounts[uid] || '0') * 100) / 100).toFixed(2)),
+        amount: Number(
+          (Math.round(parseFloat(unequalAmounts[uid] || '0') * 100) / 100).toFixed(2)
+        ),
       }));
     }
 
+    const payload = {
+      title: title.trim(),
+      description: description.trim(),
+      amount: Number((totalCents / 100).toFixed(2)),
+      paidBy,
+      date: date || getFormattedDate(0),
+      splitType,
+      participants: selectedIds,
+      splits: splitsPayload,
+    };
+
     try {
       setLoading(true);
-      await expenseApi.createExpense(groupId, {
-        title: title.trim(),
-        description: description.trim(),
-        amount: Number((totalCents / 100).toFixed(2)),
-        paidBy,
-        date: date || getFormattedDate(0),
-        splitType,
-        participants: selectedIds,
-        splits: splitsPayload,
-      });
 
-      Alert.alert(
-        'Expense Added! 🎉',
-        `"${title.trim()}" (${formatCurrency(totalCents / 100, groupCurrency)}) has been recorded.`,
-        [{ text: 'Done', onPress: () => navigation.goBack() }]
-      );
+      if (isEditMode) {
+        const targetExpenseId = expenseId || existingExpense?._id || existingExpense?.id;
+        await expenseApi.updateExpense(targetExpenseId, payload);
+        Alert.alert(
+          'Expense Updated! 🎉',
+          `"${title.trim()}" has been updated and group balances recalculated.`,
+          [{ text: 'Done', onPress: () => navigation.goBack() }]
+        );
+      } else {
+        await expenseApi.createExpense(groupId, payload);
+        Alert.alert(
+          'Expense Added! 🎉',
+          `"${title.trim()}" (${formatCurrency(
+            totalCents / 100,
+            groupCurrency
+          )}) has been recorded.`,
+          [{ text: 'Done', onPress: () => navigation.goBack() }]
+        );
+      }
     } catch (err) {
-      const msg = err.message || 'Failed to add expense.';
+      const msg = err.message || 'Failed to save expense.';
       setErrorMessage(msg);
       Alert.alert('Could Not Save Expense', msg);
     } finally {
@@ -201,7 +263,11 @@ export const AddExpenseScreen = ({ route, navigation }) => {
   if (fetchingMembers) {
     return (
       <View style={styles.container}>
-        <Header title="Add Expense" showBack onBack={() => navigation.goBack()} />
+        <Header
+          title={isEditMode ? 'Edit Expense' : 'Add Expense'}
+          showBack
+          onBack={() => navigation.goBack()}
+        />
         <LoadingIndicator fullScreen text="Loading group members..." />
       </View>
     );
@@ -215,8 +281,8 @@ export const AddExpenseScreen = ({ route, navigation }) => {
       <View style={styles.container}>
         <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
         <Header
-          title="Add Expense"
-          subtitle="Split a shared group bill"
+          title={isEditMode ? 'Edit Expense' : 'Add Expense'}
+          subtitle={isEditMode ? 'Update bill & recalculate shares' : 'Split a shared group bill'}
           showBack
           onBack={() => navigation.goBack()}
         />
@@ -409,7 +475,7 @@ export const AddExpenseScreen = ({ route, navigation }) => {
             })}
 
             <CustomButton
-              title="Save Expense"
+              title={isEditMode ? 'Save Changes' : 'Save Expense'}
               size="lg"
               variant="primary"
               fullWidth
