@@ -175,9 +175,16 @@ export const HomeScreen = ({ navigation }) => {
         <TouchableOpacity
           style={styles.notificationBell}
           activeOpacity={0.7}
-          onPress={() => navigation.navigate('Activity')}
+          onPress={() => navigation.navigate('Notifications')}
         >
-          <Text style={styles.bellIcon}>⚡</Text>
+          <Text style={styles.bellIcon}>🔔</Text>
+          {unreadNotifications > 0 && (
+            <View style={styles.notificationBadge}>
+              <Text style={styles.badgeText}>
+                {unreadNotifications > 99 ? '99+' : unreadNotifications}
+              </Text>
+            </View>
+          )}
         </TouchableOpacity>
       </View>
 
