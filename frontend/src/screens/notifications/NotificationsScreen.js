@@ -257,10 +257,10 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: spacing.layout.screenPadding,
+    padding: spacing.md,
   },
   listContent: {
-    padding: spacing.layout.screenPadding,
+    padding: spacing.md,
     paddingBottom: moderateScale(40),
   },
   markAllButton: {
