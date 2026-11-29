@@ -11,6 +11,10 @@ const {
   joinGroupByCode,
 } = require('../controllers/groupController');
 const { createExpense, getGroupExpenses } = require('../controllers/expenseController');
+const {
+  recordSettlement,
+  getSettlementHistory,
+} = require('../controllers/settlementController');
 const { protect } = require('../middleware/authMiddleware');
 const validate = require('../middleware/validate');
 
@@ -73,6 +77,21 @@ router.get('/:groupId/balances', getGroupBalances);
 
 // GET /api/groups/:groupId/settlements - Simplified settlement plan from server balances
 router.get('/:groupId/settlements', getGroupSettlementPlan);
+
+// POST /api/groups/:groupId/settlements - Record a settlement payment
+router.post(
+  '/:groupId/settlements',
+  [
+    body('amount')
+      .isFloat({ gt: 0 })
+      .withMessage('Settlement amount must be greater than 0'),
+  ],
+  validate,
+  recordSettlement
+);
+
+// GET /api/groups/:groupId/settlements/history - Recorded settlement history
+router.get('/:groupId/settlements/history', getSettlementHistory);
 
 // GET /api/groups/:groupId/expenses - Paginated & filterable group expense history
 router.get('/:groupId/expenses', getGroupExpenses);
