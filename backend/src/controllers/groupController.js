@@ -1,4 +1,7 @@
 const Group = require('../models/Group');
+const Expense = require('../models/Expense');
+const Settlement = require('../models/Settlement');
+const { calculateGroupBalances } = require('../services/splitCalculationService');
 const { GROUP_CATEGORIES } = require('../utils/constants');
 const { sendResponse } = require('../utils/apiResponse');
 
@@ -55,8 +58,9 @@ const getUserGroups = async (req, res, next) => {
 };
 
 /**
- * Get single group details
- * GET /api/groups/:id (Protected)
+ * Get single group details including members, total expenses,
+ * individual member balances, and recent expense activity
+ * GET /api/groups/:id (Protected - Group Members Only)
  */
 const getGroupById = async (req, res, next) => {
   try {
@@ -69,13 +73,53 @@ const getGroupById = async (req, res, next) => {
     }
 
     const isMember = group.members.some(
-      (m) => m.user._id.toString() === req.user._id.toString()
+      (m) => m.user && m.user._id.toString() === req.user._id.toString()
     );
     if (!isMember) {
-      return sendResponse(res, 403, false, 'You do not have access to this group');
+      return sendResponse(res, 403, false, 'Access denied. Only group members can view this group.');
     }
 
-    return sendResponse(res, 200, true, 'Group details retrieved', group);
+    const [expenses, settlements] = await Promise.all([
+      Expense.find({ group: group._id })
+        .populate('paidBy', 'name email avatar')
+        .populate('splits.user', 'name email avatar')
+        .sort({ date: -1 }),
+      Settlement.find({ group: group._id }),
+    ]);
+
+    const totalExpenses = Math.round(
+      expenses.reduce((sum, exp) => sum + (exp.amount || 0), 0) * 100
+    ) / 100;
+
+    // Normalize populated user refs to IDs for balance calculation
+    const normalizedExpenses = expenses.map((exp) => ({
+      amount: exp.amount,
+      paidBy: exp.paidBy?._id || exp.paidBy,
+      splits: (exp.splits || []).map((s) => ({
+        user: s.user?._id || s.user,
+        amount: s.amount,
+      })),
+    }));
+
+    const rawBalances = calculateGroupBalances(normalizedExpenses, settlements);
+
+    const memberBalances = group.members.map((m) => {
+      const uid = m.user._id.toString();
+      const netBalance = Math.round((rawBalances[uid] || 0) * 100) / 100;
+      return {
+        user: m.user,
+        role: m.role,
+        joinedAt: m.joinedAt,
+        netBalance,
+      };
+    });
+
+    return sendResponse(res, 200, true, 'Group details retrieved', {
+      group,
+      totalExpenses,
+      memberBalances,
+      recentExpenses: expenses.slice(0, 20),
+    });
   } catch (error) {
     next(error);
   }

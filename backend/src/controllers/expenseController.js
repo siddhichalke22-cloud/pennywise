@@ -42,6 +42,18 @@ const createExpense = async (req, res, next) => {
  */
 const getGroupExpenses = async (req, res, next) => {
   try {
+    const group = await Group.findById(req.params.groupId);
+    if (!group) {
+      return sendResponse(res, 404, false, 'Group not found');
+    }
+
+    const isMember = group.members.some(
+      (m) => m.user.toString() === req.user._id.toString()
+    );
+    if (!isMember) {
+      return sendResponse(res, 403, false, 'Access denied. Only group members can view group expenses.');
+    }
+
     const expenses = await Expense.find({ group: req.params.groupId })
       .populate('paidBy', 'name email avatar')
       .populate('splits.user', 'name email')
