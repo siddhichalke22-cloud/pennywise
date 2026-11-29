@@ -8,7 +8,7 @@ const {
   validateJoinCode,
   joinGroupByCode,
 } = require('../controllers/groupController');
-const { createExpense } = require('../controllers/expenseController');
+const { createExpense, getGroupExpenses } = require('../controllers/expenseController');
 const { protect } = require('../middleware/authMiddleware');
 const validate = require('../middleware/validate');
 
@@ -65,6 +65,9 @@ router.route('/:id/members')
     validate,
     addMember
   );
+
+// GET /api/groups/:groupId/expenses - Paginated & filterable group expense history
+router.get('/:groupId/expenses', getGroupExpenses);
 
 // POST /api/groups/:groupId/expenses - Add shared expense inside a group
 router.post(

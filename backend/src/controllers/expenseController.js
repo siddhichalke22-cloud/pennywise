@@ -93,7 +93,6 @@ const createExpense = async (req, res, next) => {
       );
     }
 
-    // Also validate any user IDs inside customSplits belong to group
     if (rawSplits.length > 0) {
       const invalidSplitUsers = rawSplits.filter(
         (s) => !groupMemberIds.includes(s.user.toString())
@@ -148,12 +147,16 @@ const createExpense = async (req, res, next) => {
 };
 
 /**
- * Get expenses for a specific group
- * GET /api/expenses/group/:groupId
+ * Get paginated & filterable expenses for a specific group (newest first)
+ * GET /api/groups/:groupId/expenses (and GET /api/expenses/group/:groupId)
+ * Protected - Group Members Only
  */
 const getGroupExpenses = async (req, res, next) => {
   try {
-    const group = await Group.findById(req.params.groupId);
+    const { groupId } = req.params;
+    const { page = 1, limit = 15, paidBy, startDate, endDate } = req.query;
+
+    const group = await Group.findById(groupId);
     if (!group) {
       return sendResponse(res, 404, false, 'Group not found');
     }
@@ -162,32 +165,104 @@ const getGroupExpenses = async (req, res, next) => {
       (m) => m.user.toString() === req.user._id.toString()
     );
     if (!isMember) {
-      return sendResponse(res, 403, false, 'Access denied. Only group members can view group expenses.');
+      return sendResponse(
+        res,
+        403,
+        false,
+        'Access denied. Only group members can view group expenses.'
+      );
     }
 
-    const expenses = await Expense.find({ group: req.params.groupId })
-      .populate('paidBy', 'name email avatar')
-      .populate('splits.user', 'name email')
-      .sort({ date: -1 });
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.min(50, Math.max(1, parseInt(limit, 10) || 15));
+    const skip = (pageNum - 1) * limitNum;
 
-    return sendResponse(res, 200, true, 'Group expenses retrieved', expenses);
+    const query = { group: groupId };
+
+    if (paidBy && paidBy.trim()) {
+      query.paidBy = paidBy.trim();
+    }
+
+    if (startDate || endDate) {
+      query.date = {};
+      if (startDate) {
+        const start = new Date(startDate);
+        if (!Number.isNaN(start.getTime())) {
+          start.setUTCHours(0, 0, 0, 0);
+          query.date.$gte = start;
+        }
+      }
+      if (endDate) {
+        const end = new Date(endDate);
+        if (!Number.isNaN(end.getTime())) {
+          end.setUTCHours(23, 59, 59, 999);
+          query.date.$lte = end;
+        }
+      }
+      if (Object.keys(query.date).length === 0) {
+        delete query.date;
+      }
+    }
+
+    const [expenses, total] = await Promise.all([
+      Expense.find(query)
+        .populate('paidBy', 'name email avatar')
+        .populate('participants', 'name email avatar')
+        .populate('splits.user', 'name email avatar')
+        .populate('createdBy', 'name email')
+        .sort({ date: -1, createdAt: -1 })
+        .skip(skip)
+        .limit(limitNum),
+      Expense.countDocuments(query),
+    ]);
+
+    const totalPages = Math.ceil(total / limitNum) || 1;
+    const hasMore = pageNum < totalPages;
+
+    return sendResponse(res, 200, true, 'Group expenses retrieved', {
+      expenses,
+      pagination: {
+        total,
+        page: pageNum,
+        limit: limitNum,
+        totalPages,
+        hasMore,
+      },
+    });
   } catch (error) {
     next(error);
   }
 };
 
 /**
- * Get single expense details
- * GET /api/expenses/:id
+ * Get single expense details including payer, participants, and member shares
+ * GET /api/expenses/:expenseId
+ * Protected - Group Members Only
  */
 const getExpenseById = async (req, res, next) => {
   try {
-    const expense = await Expense.findById(req.params.id)
+    const expenseId = req.params.expenseId || req.params.id;
+    const expense = await Expense.findById(expenseId)
+      .populate('group', 'name currency members')
       .populate('paidBy', 'name email avatar')
-      .populate('splits.user', 'name email');
+      .populate('participants', 'name email avatar')
+      .populate('splits.user', 'name email avatar')
+      .populate('createdBy', 'name email');
 
     if (!expense) {
       return sendResponse(res, 404, false, 'Expense not found');
+    }
+
+    const isGroupMember = (expense.group?.members || []).some(
+      (m) => m.user.toString() === req.user._id.toString()
+    );
+    if (!isGroupMember) {
+      return sendResponse(
+        res,
+        403,
+        false,
+        'Access denied. You can only access expenses belonging to your groups.'
+      );
     }
 
     return sendResponse(res, 200, true, 'Expense details retrieved', expense);
@@ -198,13 +273,28 @@ const getExpenseById = async (req, res, next) => {
 
 /**
  * Delete an expense
- * DELETE /api/expenses/:id
+ * DELETE /api/expenses/:expenseId
+ * Protected - Group Members Only
  */
 const deleteExpense = async (req, res, next) => {
   try {
-    const expense = await Expense.findById(req.params.id);
+    const expenseId = req.params.expenseId || req.params.id;
+    const expense = await Expense.findById(expenseId).populate('group', 'members');
+
     if (!expense) {
       return sendResponse(res, 404, false, 'Expense not found');
+    }
+
+    const isGroupMember = (expense.group?.members || []).some(
+      (m) => m.user.toString() === req.user._id.toString()
+    );
+    if (!isGroupMember) {
+      return sendResponse(
+        res,
+        403,
+        false,
+        'Access denied. Only group members can delete this expense.'
+      );
     }
 
     await expense.deleteOne();

@@ -16,7 +16,7 @@ router.use(protect);
 router.route('/')
   .post(
     [
-      body('description').trim().notEmpty().withMessage('Description is required'),
+      body('title').optional().trim().notEmpty().withMessage('Title cannot be empty'),
       body('amount').isFloat({ gt: 0 }).withMessage('Amount must be greater than 0'),
       body('groupId').notEmpty().withMessage('Group ID is required'),
     ],
@@ -27,7 +27,7 @@ router.route('/')
 router.route('/group/:groupId')
   .get(getGroupExpenses);
 
-router.route('/:id')
+router.route('/:expenseId')
   .get(getExpenseById)
   .delete(deleteExpense);
 
