@@ -169,6 +169,21 @@ export const AuthProvider = ({ children }) => {
     return { data: { user: demoUser, token: demoToken } };
   };
 
+  /**
+   * Update user details in memory and in SecureStore
+   */
+  const updateUser = useCallback(async (updatedData) => {
+    try {
+      setUser((prev) => {
+        const nextUser = { ...(prev || {}), ...updatedData };
+        tokenStorage.saveUser(nextUser).catch(() => {});
+        return nextUser;
+      });
+    } catch (err) {
+      console.warn('[AuthContext] Error updating stored user:', err);
+    }
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
@@ -182,6 +197,7 @@ export const AuthProvider = ({ children }) => {
         loginDemo,
         register,
         logout,
+        updateUser,
       }}
     >
       {children}
