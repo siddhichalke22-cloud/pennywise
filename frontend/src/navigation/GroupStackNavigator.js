@@ -8,6 +8,7 @@ import AddExpenseScreen from '../screens/expenses/AddExpenseScreen';
 import ExpenseDetailScreen from '../screens/expenses/ExpenseDetailScreen';
 import ExpenseHistoryScreen from '../screens/expenses/ExpenseHistoryScreen';
 import SettleUpScreen from '../screens/expenses/SettleUpScreen';
+import NotificationsScreen from '../screens/notifications/NotificationsScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -27,6 +28,7 @@ export const GroupStackNavigator = () => {
       <Stack.Screen name="ExpenseHistory" component={ExpenseHistoryScreen} />
       <Stack.Screen name="ExpenseDetail" component={ExpenseDetailScreen} />
       <Stack.Screen name="SettleUp" component={SettleUpScreen} />
+      <Stack.Screen name="Notifications" component={NotificationsScreen} />
     </Stack.Navigator>
   );
 };

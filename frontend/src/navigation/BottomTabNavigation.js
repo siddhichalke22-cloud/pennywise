@@ -4,6 +4,7 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import HomeScreen from '../screens/dashboard/HomeScreen';
 import ActivityScreen from '../screens/dashboard/ActivityScreen';
 import ProfileScreen from '../screens/dashboard/ProfileScreen';
+import NotificationsScreen from '../screens/notifications/NotificationsScreen';
 import GroupStackNavigator from './GroupStackNavigator';
 import colors from '../theme/colors';
 import spacing from '../theme/spacing';
@@ -20,6 +21,9 @@ export const CustomTabBar = ({ state, descriptors, navigation }) => {
     <View style={styles.tabContainer}>
       <View style={styles.tabBar}>
         {state.routes.map((route, index) => {
+          if (route.name === 'Notifications') {
+            return null;
+          }
           const { options } = descriptors[route.key];
           const isFocused = state.index === index;
 
@@ -124,6 +128,13 @@ export const BottomTabNavigation = () => {
         component={ProfileScreen}
         options={{
           tabBarLabel: 'Profile',
+        }}
+      />
+      <Tab.Screen
+        name="Notifications"
+        component={NotificationsScreen}
+        options={{
+          tabBarLabel: 'Notifications',
         }}
       />
     </Tab.Navigator>
