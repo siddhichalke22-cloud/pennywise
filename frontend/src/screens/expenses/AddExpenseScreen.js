@@ -17,9 +17,11 @@ import CustomButton from '../../components/common/CustomButton';
 import Avatar from '../../components/common/Avatar';
 import LoadingIndicator from '../../components/common/LoadingIndicator';
 import SplitSelector from '../../components/expense/SplitSelector';
+import OfflineNotice from '../../components/common/OfflineNotice';
 import { groupApi } from '../../services/api/groupApi';
 import { expenseApi } from '../../services/api/expenseApi';
 import { useAuth } from '../../hooks/useAuth';
+import { useNetwork } from '../../hooks/useNetwork';
 import { SPLIT_TYPES } from '../../utils/constants';
 import { formatCurrency } from '../../utils/currencyFormatter';
 import colors from '../../theme/colors';
@@ -45,6 +47,7 @@ export const AddExpenseScreen = ({ route, navigation }) => {
   const isEditMode = Boolean(expenseId || existingExpense);
 
   const { user } = useAuth();
+  const { requireOnline, isOffline } = useNetwork();
   const currentUserId = (user?.id || user?._id || '').toString();
 
   const [members, setMembers] = useState([]);
@@ -175,6 +178,10 @@ export const AddExpenseScreen = ({ route, navigation }) => {
   const handleSave = async () => {
     setErrorMessage(null);
 
+    if (!requireOnline(isEditMode ? 'edit this expense' : 'record a new expense')) {
+      return;
+    }
+
     if (!title.trim()) {
       setErrorMessage('Please enter an expense title.');
       return;
@@ -282,10 +289,18 @@ export const AddExpenseScreen = ({ route, navigation }) => {
         <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
         <Header
           title={isEditMode ? 'Edit Expense' : 'Add Expense'}
-          subtitle={isEditMode ? 'Update bill & recalculate shares' : 'Split a shared group bill'}
+          subtitle={
+            isOffline
+              ? 'Internet required to record expenses'
+              : isEditMode
+              ? 'Update bill & recalculate shares'
+              : 'Split a shared group bill'
+          }
           showBack
           onBack={() => navigation.goBack()}
         />
+
+        <OfflineNotice />
 
         <ScrollView
           contentContainerStyle={styles.content}

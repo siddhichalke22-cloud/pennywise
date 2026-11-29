@@ -13,7 +13,9 @@ import {
 import Header from '../../components/common/Header';
 import CustomInput from '../../components/common/CustomInput';
 import CustomButton from '../../components/common/CustomButton';
+import OfflineNotice from '../../components/common/OfflineNotice';
 import { useGroups } from '../../hooks/useGroups';
+import { useNetwork } from '../../hooks/useNetwork';
 import colors from '../../theme/colors';
 import spacing from '../../theme/spacing';
 import typography from '../../theme/typography';
@@ -28,6 +30,7 @@ const CATEGORIES = [
 
 export const CreateGroupScreen = ({ navigation }) => {
   const { createNewGroup } = useGroups();
+  const { requireOnline, isOffline } = useNetwork();
 
   const [name, setName] = useState('');
   const [category, setCategory] = useState('trip');
@@ -37,6 +40,8 @@ export const CreateGroupScreen = ({ navigation }) => {
 
   const handleCreate = async () => {
     setErrorMessage(null);
+
+    if (!requireOnline('create a new group')) return;
 
     if (!name.trim()) {
       setErrorMessage('Please enter a group name.');
@@ -83,10 +88,16 @@ export const CreateGroupScreen = ({ navigation }) => {
         <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
         <Header
           title="Create Group"
-          subtitle="Shared expense ledger"
+          subtitle={
+            isOffline
+              ? 'Internet required to create groups'
+              : 'Shared expense ledger'
+          }
           showBack
           onBack={() => navigation.goBack()}
         />
+
+        <OfflineNotice />
 
         <ScrollView
           contentContainerStyle={styles.content}

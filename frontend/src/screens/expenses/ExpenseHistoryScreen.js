@@ -15,8 +15,10 @@ import ExpenseCard from '../../components/expense/ExpenseCard';
 import LoadingIndicator from '../../components/common/LoadingIndicator';
 import EmptyState from '../../components/common/EmptyState';
 import CustomButton from '../../components/common/CustomButton';
+import OfflineNotice from '../../components/common/OfflineNotice';
 import { useExpenses } from '../../hooks/useExpenses';
 import { useAuth } from '../../hooks/useAuth';
+import { useNetwork } from '../../hooks/useNetwork';
 import { groupApi } from '../../services/api/groupApi';
 import colors from '../../theme/colors';
 import spacing from '../../theme/spacing';
@@ -41,12 +43,16 @@ export const ExpenseHistoryScreen = ({ route, navigation }) => {
   const { user } = useAuth();
   const currentUserId = (user?.id || user?._id || '').toString();
 
+  const { isOffline, requireOnline } = useNetwork();
+
   const {
     expenses,
     pagination,
     loading,
     loadingMore,
     error,
+    lastSynchronized,
+    isFromCache,
     fetchExpenses,
   } = useExpenses(groupId);
 
@@ -141,9 +147,17 @@ export const ExpenseHistoryScreen = ({ route, navigation }) => {
             title="+ Add"
             size="sm"
             variant="primary"
-            onPress={() => navigation.navigate('AddExpense', { groupId })}
+            onPress={() => {
+              if (!requireOnline('add an expense')) return;
+              navigation.navigate('AddExpense', { groupId });
+            }}
           />
         }
+      />
+
+      <OfflineNotice
+        lastSynchronized={lastSynchronized}
+        showBanner={isOffline || isFromCache}
       />
 
       {/* Filter Controls Section */}

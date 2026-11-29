@@ -12,8 +12,10 @@ import {
 import Header from '../../components/common/Header';
 import CustomInput from '../../components/common/CustomInput';
 import CustomButton from '../../components/common/CustomButton';
+import OfflineNotice from '../../components/common/OfflineNotice';
 import { useAuth } from '../../hooks/useAuth';
 import { useGroups } from '../../hooks/useGroups';
+import { useNetwork } from '../../hooks/useNetwork';
 import { groupApi } from '../../services/api/groupApi';
 import colors from '../../theme/colors';
 import spacing from '../../theme/spacing';
@@ -30,6 +32,7 @@ import { moderateScale } from '../../utils/responsive';
 export const JoinGroupScreen = ({ navigation }) => {
   const { isAuthenticated, setPendingJoinCode } = useAuth();
   const { joinGroupByCode } = useGroups();
+  const { requireOnline, isOffline } = useNetwork();
 
   const [joinCode, setJoinCode] = useState('');
   const [loading, setLoading] = useState(false);
@@ -38,6 +41,9 @@ export const JoinGroupScreen = ({ navigation }) => {
 
   const handleJoinOrValidate = async () => {
     setErrorMessage(null);
+
+    if (!requireOnline('join a group')) return;
+
     const cleanedCode = joinCode.trim().toUpperCase();
 
     if (!cleanedCode) {
@@ -93,10 +99,16 @@ export const JoinGroupScreen = ({ navigation }) => {
         <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
         <Header
           title="Join a Group"
-          subtitle="Enter a 6-character invite code"
+          subtitle={
+            isOffline
+              ? 'Internet required to join groups'
+              : 'Enter a 6-character invite code'
+          }
           showBack
           onBack={() => navigation.goBack()}
         />
+
+        <OfflineNotice />
 
         <ScrollView
           contentContainerStyle={styles.content}

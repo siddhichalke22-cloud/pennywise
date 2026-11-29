@@ -15,8 +15,11 @@ import EmptyState from '../../components/common/EmptyState';
 import GroupInfoCard from '../../components/group/GroupInfoCard';
 import MemberBalanceItem from '../../components/group/MemberBalanceItem';
 import ExpenseCard from '../../components/expense/ExpenseCard';
+import OfflineNotice from '../../components/common/OfflineNotice';
 import { groupApi } from '../../services/api/groupApi';
+import offlineStorage from '../../services/storage/offlineStorage';
 import { useAuth } from '../../hooks/useAuth';
+import { useNetwork } from '../../hooks/useNetwork';
 import colors from '../../theme/colors';
 import spacing from '../../theme/spacing';
 import typography from '../../theme/typography';
@@ -25,12 +28,15 @@ import { moderateScale } from '../../utils/responsive';
 export const GroupDetailScreen = ({ route, navigation }) => {
   const { groupId, groupName } = route.params;
   const { user } = useAuth();
+  const { isOffline, requireOnline } = useNetwork();
   const currentUserId = user?.id || user?._id;
 
   const [group, setGroup] = useState(null);
   const [totalExpenses, setTotalExpenses] = useState(0);
   const [memberBalances, setMemberBalances] = useState([]);
   const [recentExpenses, setRecentExpenses] = useState([]);
+  const [lastSynchronized, setLastSynchronized] = useState(null);
+  const [isFromCache, setIsFromCache] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
@@ -41,16 +47,43 @@ export const GroupDetailScreen = ({ route, navigation }) => {
       const res = await groupApi.getGroupById(groupId);
       const data = res.data;
 
-      if (data?.group) {
-        setGroup(data.group);
-        setTotalExpenses(data.totalExpenses || 0);
-        setMemberBalances(data.memberBalances || []);
-        setRecentExpenses(data.recentExpenses || []);
-      } else {
-        setGroup(data);
-      }
+      const groupObj = data?.group || data;
+      const totalExp = data?.totalExpenses || 0;
+      const balances = data?.memberBalances || [];
+      const expenses = data?.recentExpenses || [];
+
+      setGroup(groupObj);
+      setTotalExpenses(totalExp);
+      setMemberBalances(balances);
+      setRecentExpenses(expenses);
+      setIsFromCache(false);
+      setLastSynchronized(new Date().toISOString());
+
+      // 10. Refresh cached data after successful API requests
+      await Promise.all([
+        offlineStorage.saveGroupDetail(groupId, groupObj),
+        offlineStorage.saveBalances(groupId, balances),
+        offlineStorage.saveExpenses(groupId, expenses),
+      ]);
     } catch (err) {
-      setError(err.message || 'Unable to load group details.');
+      console.log('[GroupDetail] Network error, reading from offline cache:', err.message);
+
+      // 5. Display cached information when there is no internet connection
+      const [cachedGroup, cachedBalances, cachedExpenses] = await Promise.all([
+        offlineStorage.getGroupDetail(groupId),
+        offlineStorage.getBalances(groupId),
+        offlineStorage.getExpenses(groupId),
+      ]);
+
+      if (cachedGroup?.data) {
+        setGroup(cachedGroup.data);
+        setMemberBalances(cachedBalances?.data || []);
+        setRecentExpenses(cachedExpenses?.data || []);
+        setLastSynchronized(cachedGroup.lastSynchronized || cachedBalances?.lastSynchronized);
+        setIsFromCache(true);
+      } else {
+        setError(err.message || 'Unable to load group details.');
+      }
     } finally {
       setLoading(false);
     }
@@ -70,7 +103,16 @@ export const GroupDetailScreen = ({ route, navigation }) => {
     setRefreshing(false);
   }, [fetchGroupDetails]);
 
-  if (loading) {
+  const handleAddBill = () => {
+    if (!requireOnline('add an expense')) return;
+    navigation.navigate('AddExpense', { groupId });
+  };
+
+  const handleSettleUp = () => {
+    navigation.navigate('SettleUp', { groupId });
+  };
+
+  if (loading && !group) {
     return (
       <View style={styles.container}>
         <Header
@@ -83,7 +125,7 @@ export const GroupDetailScreen = ({ route, navigation }) => {
     );
   }
 
-  if (error) {
+  if (error && !group) {
     return (
       <View style={styles.container}>
         <Header
@@ -93,14 +135,22 @@ export const GroupDetailScreen = ({ route, navigation }) => {
         />
         <View style={styles.errorContainer}>
           <EmptyState
-            icon="🔒"
-            title="Unable to Open Group"
-            description={error}
-            actionTitle="Retry"
-            onAction={() => {
-              setLoading(true);
-              fetchGroupDetails();
-            }}
+            icon={isOffline ? '⚡' : '🔒'}
+            title={isOffline ? 'No Offline Data' : 'Unable to Open Group'}
+            description={
+              isOffline
+                ? 'This group has not been cached on this device yet. Connect to the internet to sync.'
+                : error
+            }
+            actionTitle={isOffline ? undefined : 'Retry'}
+            onAction={
+              isOffline
+                ? undefined
+                : () => {
+                    setLoading(true);
+                    fetchGroupDetails();
+                  }
+            }
           />
         </View>
       </View>
@@ -112,9 +162,13 @@ export const GroupDetailScreen = ({ route, navigation }) => {
       <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
       <Header
         title={group?.name || groupName || 'Group'}
-        subtitle={`${memberBalances.length} ${
-          memberBalances.length === 1 ? 'member' : 'members'
-        }`}
+        subtitle={
+          isOffline || isFromCache
+            ? 'Offline Mode (Read-Only)'
+            : `${memberBalances.length} ${
+                memberBalances.length === 1 ? 'member' : 'members'
+              }`
+        }
         showBack
         onBack={() => navigation.goBack()}
         rightAction={
@@ -122,9 +176,16 @@ export const GroupDetailScreen = ({ route, navigation }) => {
             title="+ Add Bill"
             size="sm"
             variant="primary"
-            onPress={() => navigation.navigate('AddExpense', { groupId })}
+            onPress={handleAddBill}
           />
         }
+      />
+
+      {/* Offline Mode Indicator with Stale Balance Warning */}
+      <OfflineNotice
+        lastSynchronized={lastSynchronized}
+        isStaleBalanceWarning={true}
+        showBanner={isOffline || isFromCache}
       />
 
       <ScrollView
@@ -144,11 +205,11 @@ export const GroupDetailScreen = ({ route, navigation }) => {
 
         {/* Quick Settle Up Action */}
         <CustomButton
-          title="⇄ Settle Up Group Balances"
+          title="⇄ View Settlements & Plan"
           variant="secondary"
           size="md"
           fullWidth
-          onPress={() => navigation.navigate('SettleUp', { groupId })}
+          onPress={handleSettleUp}
           style={styles.settleBtn}
         />
 
@@ -157,6 +218,9 @@ export const GroupDetailScreen = ({ route, navigation }) => {
           <Text style={styles.sectionTitle}>
             Members & Balances ({memberBalances.length})
           </Text>
+          {(isOffline || isFromCache) && (
+            <Text style={styles.cachedTag}>CACHED</Text>
+          )}
         </View>
 
         {memberBalances.length === 0 ? (
@@ -178,49 +242,45 @@ export const GroupDetailScreen = ({ route, navigation }) => {
                 totalPaid={item.totalPaid}
                 totalOwed={item.totalOwed}
                 currency={group?.currency || 'USD'}
-                isCurrentUser={
-                  currentUserId && uid?.toString() === currentUserId.toString()
-                }
               />
             );
           })
         )}
 
-        {/* 3. Recent Expense Activity */}
-        <View style={styles.sectionHeaderRow}>
-          <Text style={styles.sectionTitle}>
-            Recent Expense Activity ({recentExpenses.length})
-          </Text>
+        {/* 3. Recent Group Expenses List */}
+        <View style={[styles.sectionHeader, { marginTop: moderateScale(22) }]}>
+          <Text style={styles.sectionTitle}>Recent Bills</Text>
           <TouchableOpacity
+            activeOpacity={0.7}
             onPress={() =>
               navigation.navigate('ExpenseHistory', {
                 groupId,
-                groupName: group?.name || groupName,
-                members: memberBalances.map((m) => m.user).filter(Boolean),
+                groupName: group?.name,
+                members: group?.members?.map((m) => m.user) || [],
               })
             }
           >
-            <Text style={styles.seeAllText}>History & Filters →</Text>
+            <Text style={styles.seeAllText}>View All ›</Text>
           </TouchableOpacity>
         </View>
 
         {recentExpenses.length === 0 ? (
           <EmptyState
             icon="🧾"
-            title="No expenses yet"
-            description="Start splitting expenses in this group by tapping Add Bill."
-            actionTitle="+ Add First Expense"
-            onAction={() => navigation.navigate('AddExpense', { groupId })}
+            title="No bills recorded yet"
+            description="Split dinner, groceries, or rental costs easily."
+            actionTitle={isOffline ? undefined : '+ Add First Expense'}
+            onAction={isOffline ? undefined : handleAddBill}
           />
         ) : (
-          recentExpenses.map((expense) => (
+          recentExpenses.slice(0, 5).map((exp) => (
             <ExpenseCard
-              key={expense._id || expense.id}
-              expense={expense}
+              key={exp._id || exp.id}
+              expense={exp}
               currentUserId={currentUserId}
               onPress={() =>
                 navigation.navigate('ExpenseDetail', {
-                  expenseId: expense._id || expense.id,
+                  expenseId: exp._id || exp.id,
                 })
               }
             />
@@ -246,27 +306,34 @@ const styles = StyleSheet.create({
     paddingBottom: moderateScale(40),
   },
   settleBtn: {
-    marginBottom: moderateScale(18),
+    marginTop: moderateScale(12),
+    marginBottom: moderateScale(8),
   },
   sectionHeader: {
-    marginTop: moderateScale(8),
-    marginBottom: moderateScale(10),
-  },
-  sectionHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: moderateScale(14),
+    marginTop: moderateScale(16),
     marginBottom: moderateScale(10),
-  },
-  seeAllText: {
-    ...typography.bodySmallBold,
-    color: colors.primary,
   },
   sectionTitle: {
     ...typography.h3,
     color: colors.text,
-    fontSize: moderateScale(17),
+  },
+  cachedTag: {
+    ...typography.caption,
+    fontSize: moderateScale(10),
+    fontWeight: '800',
+    color: '#B45309',
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: moderateScale(6),
+    paddingVertical: moderateScale(2),
+    borderRadius: moderateScale(4),
+  },
+  seeAllText: {
+    ...typography.caption,
+    color: colors.primaryDark,
+    fontWeight: '700',
   },
 });
 

@@ -12,8 +12,11 @@ import CustomButton from '../../components/common/CustomButton';
 import Avatar from '../../components/common/Avatar';
 import LoadingIndicator from '../../components/common/LoadingIndicator';
 import EmptyState from '../../components/common/EmptyState';
+import OfflineNotice from '../../components/common/OfflineNotice';
 import { expenseApi } from '../../services/api/expenseApi';
+import offlineStorage from '../../services/storage/offlineStorage';
 import { useAuth } from '../../hooks/useAuth';
+import { useNetwork } from '../../hooks/useNetwork';
 import colors from '../../theme/colors';
 import spacing from '../../theme/spacing';
 import typography from '../../theme/typography';
@@ -35,11 +38,14 @@ const CATEGORY_ICONS = {
 export const ExpenseDetailScreen = ({ route, navigation }) => {
   const { expenseId } = route.params;
   const { user } = useAuth();
+  const { isOffline, requireOnline } = useNetwork();
   const currentUserId = (user?.id || user?._id || '').toString();
 
   const [expense, setExpense] = useState(null);
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false);
+  const [isFromCache, setIsFromCache] = useState(false);
+  const [lastSynchronized, setLastSynchronized] = useState(null);
   const [error, setError] = useState(null);
 
   const fetchExpenseDetails = useCallback(async () => {
@@ -47,12 +53,21 @@ export const ExpenseDetailScreen = ({ route, navigation }) => {
       setError(null);
       const res = await expenseApi.getExpenseById(expenseId);
       setExpense(res.data);
+      setIsFromCache(false);
+      setLastSynchronized(new Date().toISOString());
     } catch (err) {
-      setError(err.message || 'Unable to load expense details.');
+      console.log('[ExpenseDetail] Network fetch failed, trying offline cache:', err.message);
+      // Attempt to find expense in route params or group cache
+      if (route.params?.expense) {
+        setExpense(route.params.expense);
+        setIsFromCache(true);
+      } else {
+        setError(err.message || 'Unable to load expense details.');
+      }
     } finally {
       setLoading(false);
     }
-  }, [expenseId]);
+  }, [expenseId, route.params]);
 
   useEffect(() => {
     fetchExpenseDetails();
@@ -63,6 +78,8 @@ export const ExpenseDetailScreen = ({ route, navigation }) => {
   }, [fetchExpenseDetails, navigation]);
 
   const handleDelete = () => {
+    if (!requireOnline('delete an expense')) return;
+
     Alert.alert(
       'Delete Expense',
       'Are you sure you want to delete this expense? Group balances will be recalculated.',
@@ -137,9 +154,18 @@ export const ExpenseDetailScreen = ({ route, navigation }) => {
       <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
       <Header
         title="Expense Details"
-        subtitle={expense.group?.name || 'Shared Bill'}
+        subtitle={
+          isOffline || isFromCache
+            ? 'Offline Mode (Read-Only)'
+            : expense.group?.name || 'Shared Bill'
+        }
         showBack
         onBack={() => navigation.goBack()}
+      />
+
+      <OfflineNotice
+        lastSynchronized={lastSynchronized}
+        showBanner={isOffline || isFromCache}
       />
 
       <ScrollView contentContainerStyle={styles.content}>
@@ -246,13 +272,14 @@ export const ExpenseDetailScreen = ({ route, navigation }) => {
               size="lg"
               fullWidth
               disabled={deleting}
-              onPress={() =>
+              onPress={() => {
+                if (!requireOnline('edit an expense')) return;
                 navigation.navigate('AddExpense', {
                   groupId,
                   expenseId: expense._id || expense.id,
                   expense,
-                })
-              }
+                });
+              }}
               style={styles.editBtn}
             />
 

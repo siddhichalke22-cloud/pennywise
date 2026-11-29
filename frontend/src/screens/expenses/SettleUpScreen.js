@@ -13,9 +13,12 @@ import Avatar from '../../components/common/Avatar';
 import CustomButton from '../../components/common/CustomButton';
 import LoadingIndicator from '../../components/common/LoadingIndicator';
 import EmptyState from '../../components/common/EmptyState';
+import OfflineNotice from '../../components/common/OfflineNotice';
 import { groupApi } from '../../services/api/groupApi';
 import { notificationApi } from '../../services/api/notificationApi';
+import offlineStorage from '../../services/storage/offlineStorage';
 import { useAuth } from '../../hooks/useAuth';
+import { useNetwork } from '../../hooks/useNetwork';
 import { formatCurrency } from '../../utils/currencyFormatter';
 import { formatDate } from '../../utils/dateFormatter';
 import colors from '../../theme/colors';
@@ -32,6 +35,7 @@ import { moderateScale } from '../../utils/responsive';
 export const SettleUpScreen = ({ route, navigation }) => {
   const { groupId } = route.params;
   const { user } = useAuth();
+  const { isOffline, requireOnline } = useNetwork();
   const currentUserId = (user?.id || user?._id || '').toString();
 
   const [plan, setPlan] = useState(null);
@@ -40,6 +44,8 @@ export const SettleUpScreen = ({ route, navigation }) => {
   const [refreshing, setRefreshing] = useState(false);
   const [settlingKey, setSettlingKey] = useState(null);
   const [remindingKey, setRemindingKey] = useState(null);
+  const [lastSynchronized, setLastSynchronized] = useState(null);
+  const [isFromCache, setIsFromCache] = useState(false);
   const [error, setError] = useState(null);
 
   const fetchSettlementData = useCallback(async () => {
@@ -49,10 +55,36 @@ export const SettleUpScreen = ({ route, navigation }) => {
         groupApi.getGroupSettlements(groupId),
         groupApi.getSettlementHistory(groupId),
       ]);
-      setPlan(planRes.data);
-      setHistory(historyRes.data?.settlements || []);
+      const fetchedPlan = planRes.data;
+      const fetchedHistory = historyRes.data?.settlements || [];
+
+      setPlan(fetchedPlan);
+      setHistory(fetchedHistory);
+      setIsFromCache(false);
+      setLastSynchronized(new Date().toISOString());
+
+      // 10. Refresh cached data after successful API requests
+      await Promise.all([
+        offlineStorage.saveSettlementPlan(groupId, fetchedPlan),
+        offlineStorage.saveSettlements(groupId, fetchedHistory),
+      ]);
     } catch (err) {
-      setError(err.message || 'Unable to load settlement information.');
+      console.log('[SettleUp] Network request failed, loading cached data:', err.message);
+
+      // 5. Display cached information when there is no internet connection
+      const [cachedPlan, cachedHistory] = await Promise.all([
+        offlineStorage.getSettlementPlan(groupId),
+        offlineStorage.getSettlements(groupId),
+      ]);
+
+      if (cachedPlan?.data || cachedHistory?.data) {
+        setPlan(cachedPlan?.data || null);
+        setHistory(cachedHistory?.data || []);
+        setLastSynchronized(cachedPlan?.lastSynchronized || cachedHistory?.lastSynchronized);
+        setIsFromCache(true);
+      } else {
+        setError(err.message || 'Unable to load settlement information.');
+      }
     } finally {
       setLoading(false);
     }
@@ -69,6 +101,9 @@ export const SettleUpScreen = ({ route, navigation }) => {
   }, [fetchSettlementData]);
 
   const handleMarkAsSettled = (tx, txKey) => {
+    // 9. Require an internet connection for recording settlements
+    if (!requireOnline('record an external settlement')) return;
+
     const fromUser = tx.from || {};
     const toUser = tx.to || {};
     const fromId = (fromUser._id || fromUser.id || '').toString();
