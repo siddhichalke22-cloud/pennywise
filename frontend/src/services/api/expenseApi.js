@@ -3,9 +3,10 @@ import apiClient from './apiClient';
 export const expenseApi = {
   createExpense: (groupId, data) =>
     apiClient.post(`/groups/${groupId}/expenses`, data),
-  getGroupExpenses: (groupId) => apiClient.get(`/expenses/group/${groupId}`),
-  getExpenseById: (id) => apiClient.get(`/expenses/${id}`),
-  deleteExpense: (id) => apiClient.delete(`/expenses/${id}`),
+  getGroupExpenses: (groupId, params = {}) =>
+    apiClient.get(`/groups/${groupId}/expenses`, { params }),
+  getExpenseById: (expenseId) => apiClient.get(`/expenses/${expenseId}`),
+  deleteExpense: (expenseId) => apiClient.delete(`/expenses/${expenseId}`),
 };
 
 export default expenseApi;

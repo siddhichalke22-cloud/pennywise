@@ -70,6 +70,12 @@ export const ExpenseCard = ({ expense, currentUserId, onPress, style }) => {
   const isLent = impactType === 'lent';
   const isOwe = impactType === 'owe';
 
+  const participantsCount =
+    expense.participantsCount ||
+    (Array.isArray(expense.participants) && expense.participants.length) ||
+    (Array.isArray(expense.splits) && expense.splits.length) ||
+    0;
+
   return (
     <TouchableOpacity
       activeOpacity={0.8}
@@ -100,6 +106,12 @@ export const ExpenseCard = ({ expense, currentUserId, onPress, style }) => {
               </>
             ) : null}
             <Text style={styles.dateText}>{formattedDate}</Text>
+            {participantsCount > 0 ? (
+              <>
+                <Text style={styles.metaDot}>•</Text>
+                <Text style={styles.dateText}>👥 {participantsCount}</Text>
+              </>
+            ) : null}
           </View>
 
           <Text style={styles.payerText} numberOfLines={1}>
