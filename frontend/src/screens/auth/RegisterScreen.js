@@ -353,6 +353,19 @@ const styles = StyleSheet.create({
     ...typography.bodyBold,
     color: colors.primary,
   },
+  pendingJoinBanner: {
+    backgroundColor: colors.secondarySubtle,
+    borderRadius: spacing.borderRadius.md,
+    padding: moderateScale(12),
+    marginBottom: moderateScale(14),
+    borderWidth: 1,
+    borderColor: colors.borderPurple,
+  },
+  pendingJoinText: {
+    ...typography.bodySmallBold,
+    color: colors.primaryDark,
+    textAlign: 'center',
+  },
 });
 
 export default RegisterScreen;
