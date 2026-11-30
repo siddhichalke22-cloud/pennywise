@@ -27,7 +27,7 @@
       "favicon": "./assets/favicon.png"
     },
     "extra": {
-      "apiUrl": "https://separation-infections-durable-browser.trycloudflare.com/api",
+      "apiUrl": "https://pennywise-backend-dxj9.onrender.com/api",
       "eas": {
         "projectId": "85e08d84-a52d-4ecc-a8bd-7da19539ef3b"
       }
